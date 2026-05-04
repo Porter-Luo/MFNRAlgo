@@ -1,0 +1,133 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2020. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#include <isphalimp/v1/0/ispblocks/HwBlock${uppercase}.h>
+#include <isphalimp/utils/Properties.h>  // mtk::isphal::property_get_int32
+
+#include <mtk/isphal/utils/Predefines.h>  // ISP_HAL_CC_UNLIKELY, ISP_HAL_CC_LIKELY
+#include <mtk/isphal/utils/PropertyStrings.h>
+
+#include <isphalimp/utils/Log.h>  // MTKISPHAL_LOGE
+
+#include <errno.h>  // EINVAL, ENOTSUP
+
+
+namespace mtk {
+namespace isphal {
+namespace v1_0 {
+
+
+template<class T>
+HwBlock${uppercase}<T>::HwBlock${uppercase}() : BaseClass() {
+}
+
+
+template<class T>
+int HwBlock${uppercase}<T>::apply(
+        v1::ITuningDataProvider* provider,
+        v1_0::IspBlockControl* ctrl) {
+
+    const auto ver = provider->getVersion();
+    if (v1::ITuningDataProvider::V0 != ver) {
+        MTKISPHAL_LOGE("TuningDataProvider version is unexpected (v1.%d)",
+                ver);
+        return -ENOTSUP;
+    }
+
+    // decide sub group ID
+    constexpr const GroupType::SubGroupId sub_gid = getSubGroupId();
+
+    // decide stage
+    constexpr const NSIspTuning::IDXCACHE_STAGE e_stage =
+        isBelongedToPass1()
+        ? NSIspTuning::IDXCACHE_STAGE_P1 : NSIspTuning::IDXCACHE_STAGE_P2;
+
+    // cast to version based tuning data provider
+    auto _provider = static_cast<TuningProviderType*>(provider);
+
+    // fetch NVRAM data
+    NvramType nvram_data = {};
+    auto err = _provider->readData<GroupType, NvramType>(
+            &nvram_data, e_stage, sub_gid, ctrl);
+
+    if (err != 0) {
+        MTKISPHAL_LOGE("read tuning data return error=0x%x", err);
+        return err;
+    }
+
+    // assign to the internal storage
+    T* p_regs = BaseClass::getRegisters(tuning_buf);
+
+    // TODO: assign |nvram_data|'s fields to |p_regs|
+
+    return 0;
+}
+
+
+template<class T>
+int HwBlock${uppercase}<T>::validate(
+        TuningBuffer* tuning_buf,
+        v1_0::IspBlockControl* ctrl) {
+    // check if the function is customized enable or disable
+    const bool is_enable = ctrl->function_control.test(kIspFunc${uppercase});
+
+    T* p_regs = BaseClass::getRegisters(tuning_buf);
+
+    // set enable
+    BaseClass::setTopEnable(is_enable, tuning_buf);
+
+    // TODO: add implementation here
+
+    return BaseClass::validate(tuning_buf, ctrl);
+}
+
+
+// realize implementations
+template class HwBlock${uppercase}<cam_${lowercase}_r1>;
+template class HwBlock${uppercase}<cam_${lowercase}_r2>;
+template class HwBlock${uppercase}<cam_${lowercase}_r3>;
+template class HwBlock${uppercase}<dip_${lowercase}_a>;
+template class HwBlock${uppercase}<dip_${lowercase}_b>;
+template class HwBlock${uppercase}<mraw_${lowercase}>;
+template class HwBlock${uppercase}<mfb_${lowercase}>;
+template class HwBlock${uppercase}<mss_${lowercase}>;
+
+
+};  // namespace v1_0
+};  // namespace isphal
+};  // namespace mtk
+

@@ -1,0 +1,315 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2018. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#ifndef FEATURE_CORE_FEATUREPIPE_VSDOF_DEPTHMAP_5_5_DEPTHMAPPIPETYPE_H_
+#define FEATURE_CORE_FEATUREPIPE_VSDOF_DEPTHMAP_5_5_DEPTHMAPPIPETYPE_H_
+
+#include <bitset>
+#include <chrono>
+#include <ctime>
+#include <memory>
+#include <string>
+#include <unordered_map>
+
+#include "mtkcam-interfaces/def/common.h"
+#include "mtkcam-interfaces/feature/stereo/hal/stereo_size_provider.h"
+#include "mtkcam-interfaces/feature/stereo/pipe/IDepthMapPipe.h"
+#include "mtkcam-interfaces/utils/metadata/IMetadata.h"
+#include "mtkcam-interfaces/utils/std/Aee.h"
+
+namespace NSCam {
+namespace NSCamFeature {
+namespace NSFeaturePipe {
+namespace NSDepthMap {
+
+using StereoHAL::ENUM_STEREO_SCENARIO;
+using StereoHAL::eSTEREO_SCENARIO_CAPTURE;
+using StereoHAL::eSTEREO_SCENARIO_PREVIEW;
+using StereoHAL::eSTEREO_SCENARIO_RECORD;
+
+const int VSDOF_DEPTH_P2FRAME_SIZE = 10 + 2;
+const int VSDOF_WORKING_BUF_SET = 3;
+const int ISP_TUNING_FE_PASS_MODE = 8;
+const size_t PRINTER_BUFFER_SIZE = 100;
+
+// Buffer ID inside DepthMapPipe
+typedef enum DepthMapPipeBufferID {
+  BID_INVALID = PBID_START,
+
+  // ======== public id section start ==========
+  // Input Hal Buffer
+  BID_ROOT_IN_FE1 = PBID_IN_FE1,
+  BID_ROOT_IN_FE2 = PBID_IN_FE2,
+  BID_ROOT_IN_DEPTH1 = PBID_IN_DEPTH1,
+  BID_ROOT_IN_DEPTH2 = PBID_IN_DEPTH2,
+  BID_ROOT_IN_DEPTH1_PRE = PBID_IN_DEPTH1_PRE,
+
+  // Output Hal Buffer
+  BID_GF_OUT_DMBG = PBID_OUT_DMBG,
+  BID_DVS_OUT_UNPROCESS_DEPTH = PBID_OUT_DEPTHMAP,
+  BID_GF_IN_DEBUG = PBID_OUT_DEBUG,
+
+  // metadata
+  BID_META_IN_APP = PBID_IN_APP_META,
+  BID_META_IN_HAL_MAIN1 = PBID_IN_HAL_META_MAIN1,
+  BID_META_IN_HAL_MAIN2 = PBID_IN_HAL_META_MAIN2,
+  BID_META_IN_P1_RETURN = PBID_IN_P1_RETURN_META,
+  BID_META_OUT_APP = PBID_OUT_APP_META,
+  BID_META_OUT_HAL = PBID_OUT_HAL_META,
+  // ======== public id section end ==========
+
+  // queued metadata (used in QUEUED_DEPTH flow)
+  BID_META_IN_APP_QUEUED = 100,
+  BID_META_IN_HAL_MAIN1_QUEUED,
+  BID_META_IN_HAL_MAIN2_QUEUED,
+  BID_META_OUT_APP_QUEUED,
+  BID_META_OUT_HAL_QUEUED,
+  BID_META_IN_P1_RETURN_QUEUED,
+
+  // Internal FEFM buffers
+  BID_FEFM_FE1C_INPUT,
+  BID_FEFM_FE2C_INPUT,
+
+  // Internal WarpMap
+  BID_FEFM_WARPMAP_MAIN1,
+  BID_FEFM_WARPMAP_MAIN2,
+
+  // FEFM output
+  BID_FEFM_OUT_FE1BO,
+  BID_FEFM_OUT_FE2BO,
+  BID_FEFM_OUT_FE1CO,
+  BID_FEFM_OUT_FE2CO,
+  BID_FEFM_OUT_FMBO_LR,
+  BID_FEFM_OUT_FMBO_RL,
+  BID_FEFM_OUT_FMCO_LR,
+  BID_FEFM_OUT_FMCO_RL,
+
+  // FEFM ODT dumpIn
+  BID_FEFM_FE1C_INPUT_ODT,
+  BID_FEFM_FE2C_INPUT_ODT,
+  BID_FEFM_OUT_FE1BO_ODT,
+  BID_FEFM_OUT_FE2BO_ODT,
+  BID_FEFM_OUT_FE1CO_ODT,
+  BID_FEFM_OUT_FE2CO_ODT,
+
+  // N3D output
+  BID_N3D_OUT_WARPMAP_MAIN1_STATIC,
+  BID_N3D_OUT_WARPMAP_MAIN2,
+
+  // WPE
+  BID_WPE_OUT_MV_Y,
+  BID_WPE_OUT_MV_Y_PRE,  // pre
+  BID_WPE_OUT_MASK_M_STATIC,
+  BID_WPE_OUT_SV_Y,
+  BID_WPE_OUT_SV_Y_PRE,  // pre
+  BID_WPE_OUT_MASK_S,
+
+  // DVS
+  BID_DVS_OUT_DV_L_STATIC,
+  BID_DVS_OUT_DV_R_STATIC,
+  BID_OCC_OUT_CFM_M,
+  BID_OCC_OUT_CFM_M_PRE,  // pre
+  BID_OCC_OUT_CFM_M_NONSLANT,
+  BID_OCC_OUT_CFM_M_NONSLANT_PRE,  // pre
+  BID_OCC_OUT_NOC_M,
+  BID_OCC_OUT_NOC_M_PRE,  // pre
+  BID_OCC_OUT_NOC_M_NONSLANT,
+  BID_OCC_OUT_NOC_M_NONSLANT_PRE,  // pre
+
+  // DVP
+  BID_ASF_OUT_CRM,
+  BID_ASF_OUT_RD,
+  BID_ASF_OUT_HF,
+  BID_ASF_OUT_HF_PRE,  // pre
+  BID_WMF_OUT_DMW,
+  BID_WMF_OUT_DMW_PRE,  // pre
+
+  // GF
+  BID_GFAF_OUT_IMG,
+  BID_GFAF_OUT_IMG_PRE,  // pre
+  BID_GF_INTERNAL_DMBG,
+  BID_GF_INTERNAL_DMBG_PRE,  // pre
+  BID_GF_INTERNAL_DEPTHMAP,
+  BID_GF_INTERNAL_DEPTHMAP_PRE,  // pre
+
+  // ME
+  BID_ME_IN_WARPMAP,
+  BID_ME_ROT_WARPMAP_MV_Y,
+  BID_ME_ROT_WARPMAP_DLDEPTH_DEPTHMAP,
+  BID_ME_OUT_MV_Y_PRE,
+  BID_ME_OUT_DLDEPTH_DEPTHMAP_PRE,
+
+  // DLDEPTH
+  BID_DLDEPTH_OUT_CFM_M,
+  BID_DLDEPTH_OUT_CFM_M_PRE,  // pre
+  BID_DLDEPTH_OUT_CFM_M_NONSLANT,
+  BID_DLDEPTH_OUT_CFM_M_NONSLANT_PRE,  // pre
+  BID_DLDEPTH_INTERNAL_DEPTHMAP,
+  BID_DLDEPTH_INTERNAL_DEPTHMAP_PRE,  // pre
+  BID_DLDEPTH_INTERNAL_DEPTHMAP_NONSLANT,
+  BID_DLDEPTH_INTERNAL_DEPTHMAP_NONSLANT_PRE,  // pre
+
+  // SLANT
+  BID_SLANT_INTERNAL_DEPTHMAP,
+
+  // Tuning
+  BID_TUNING_IN
+} BufferID_T;
+
+const char* onDumpBIDToName(const BufferID_T& bid);
+
+// Node ID inside the DepthMapPipe
+typedef enum DepthMapPipeNodeID {
+  eDPETHMAP_PIPE_NODEID_ROOT,
+  eDPETHMAP_PIPE_NODEID_FEFM,
+  eDPETHMAP_PIPE_NODEID_N3D,
+  eDPETHMAP_PIPE_NODEID_ME,
+  eDPETHMAP_PIPE_NODEID_WPE,
+  eDPETHMAP_PIPE_NODEID_DVS,
+  eDPETHMAP_PIPE_NODEID_DVP,
+  eDPETHMAP_PIPE_NODEID_GF,
+  eDPETHMAP_PIPE_NODEID_GFAF,
+  eDPETHMAP_PIPE_NODEID_DLDEPTH,
+  eDPETHMAP_PIPE_NODEID_SLANT,
+  // any node need to put upon this line
+  eDPETHMAP_PIPE_NODE_SIZE,
+} NodeID_T;
+
+const char* onNodeIDToName(const NodeID_T& nodeID);
+
+class DepthMapPipeNode;
+using NodeMap_T = std::unordered_map<NodeID_T, DepthMapPipeNode*>;
+
+using PipeNodeBitSet = std::bitset<eDPETHMAP_PIPE_NODE_SIZE>;
+
+// N3D phase
+enum eN3D_Stage {
+  N3D_STAGE_GPU_WARPING,
+  N3D_STAGE_LEARNING,
+  N3D_STAGE_INVALID
+};
+
+// Data ID used in handleData inside the DepthMapPipe
+typedef enum DepthMapPipeDataID {
+  ID_INVALID,
+  // RootNode
+  ROOT_ENQUE,
+  FEFM_ENQUE,
+  N3D_ENQUE,
+  ME_ENQUE,
+
+  // FEFM
+  FEFM_TO_N3D_FEOFMO,
+  // N3DNode
+  N3D_TO_WPE_WARPMTX,
+  // ME
+  ME_TO_DLDEPTH_WARP_PRE,
+  // WPENode
+  WPE_TO_DVS_WARP_IMG,
+  // DVS
+  DVS_TO_DLDEPTH_MVSV_NOC,
+  DVS_TO_DVP_NOC_CFM,
+  DVS_TO_GFAF_NOC_CFM,
+  DVS_TO_SLANT_NOC_CFM,
+  // DVP
+  DVP_TO_GF_DMW_N_DEPTH,
+  // DLDEPTH
+  DLDEPTH_TO_SLANT_DEPTH,
+  DLDEPTH_TO_GF_DEPTHMAP,
+  // SLANT
+  SLANT_TO_DVP_NOC_CFM,
+  SLANT_TO_GF_DEPTH_CFM,
+  // GFAF
+  GFAF_TO_GF,
+  // DepthMap output
+  GF_OUT_DMBG,
+  GF_OUT_INTERNAL_DMBG,
+  DEPTHMAP_META_OUT,
+  // notify HAL buffer is released
+  DEPTHPIPE_BUF_RELEASED_DEPTH,
+  DEPTHPIPE_BUF_RELEASED_FE,
+  // Depthmap output
+  DVS_OUT_DEPTHMAP,
+  DVS_OUT_INTERNAL_DEPTH,
+  DVP_OUT_DEPTHMAP,
+  DVP_OUT_INTERNAL_DEPTH,
+  DLDEPTH_OUT_DEPTHMAP,
+  DLDEPTH_OUT_INTERNAL_DEPTH,
+  GF_OUT_DEPTHMAP,
+  GF_OUT_INTERNAL_DEPTH,
+  SLANT_OUT_DEPTHMAP,
+  SLANT_OUT_INTERNAL_DEPTH,
+  // eDEPTH_FLOW_TYPE_QUEUED_DEPTH specific
+  ROOT_FRAME_DONE,
+  QUEUED_FLOW_DONE,
+  // Notify power saving event
+  NOTIFY_PS_EVENT,
+  // Notify error occur underlying the nodes
+  ERROR_OCCUR_NOTIFY,
+  // Notify the request's depthmap is not ready
+  REQUEST_DEPTH_NOT_READY,
+  // use to dump p1 yuv buffers
+  TO_DUMP_YUVS,
+  TO_DUMP_MAPPINGS,
+  // NDD2.0 Dump
+  TO_DUMP_NDD_ROOT,
+  TO_DUMP_NDD_FEFM,
+  TO_DUMP_NDD_N3D,
+  TO_DUMP_NDD_ME,
+  TO_DUMP_NDD_WPE,
+  TO_DUMP_NDD_SLANT,
+  TO_DUMP_NDD_DVS,
+  TO_DUMP_NDD_DVP,
+  TO_DUMP_NDD_DLDEPTH,
+  TO_DUMP_NDD_GFAF,
+  TO_DUMP_NDD_GF,
+} DataID_T;
+
+typedef enum eMETADATA_SOURCE {
+  USE_FLOW_DEFINED,
+  USE_INTERNAL,
+  USE_EXTERNAL
+} METADATA_SOURCE;
+
+const char* onMetaSourceToName(const eMETADATA_SOURCE& src);
+
+}  // namespace NSDepthMap
+}  // namespace NSFeaturePipe
+}  // namespace NSCamFeature
+}  // namespace NSCam
+
+#endif  // FEATURE_CORE_FEATUREPIPE_VSDOF_DEPTHMAP_5_5_DEPTHMAPPIPETYPE_H_

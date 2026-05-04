@@ -1,0 +1,8 @@
+/*db_FlashID,db_FlashOrder,db_FlashName,db_FlashIDAF,db_FlashIDFlash,db_FlashIDTone,db_FlashIDPD,db_FlashIDAE,db_FlashIDAWB,db_FlashIDFeature,db_FlashIDAWBSync,db_FlashIDFlashCali,db_FlashIDPipeline,*/
+{0,0,"""No""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""MainFlash""",0,0,0,0,1,0,0,0,0,0},/**/
+{2,2,"""PreFlash""",0,0,0,0,2,0,0,0,0,0},/**/
+{3,3,"""Torch""",0,0,0,0,0,0,0,0,0,0},/**/
+{4,4,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{5,5,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{6,6,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/

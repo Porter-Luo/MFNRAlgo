@@ -1,0 +1,3632 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2018. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+#define LOG_TAG "MFNRPlugin"
+static const char* __CALLERNAME__ = LOG_TAG;
+
+#include <MFNRMonitor/MFNRMonitor.h>
+#include <MFNRShotInfo/MFNRShotInfo.h>
+#include <inc/IMFNRCapability.h>
+#include <inc/IMFNRBufferManager.h>
+
+#include <mtkcam-interfaces/utils/std/ULog.h>
+//
+#include <custom/feature/mfnr/camera_custom_mfll.h>
+#include <mtkcam-interfaces/utils/metadata/client/mtk_metadata_tag.h>
+#include <mtkcam-interfaces/utils/metadata/hal/mtk_platform_metadata_tag.h>
+// zHDR
+#include <mtkcam-interfaces/hw/sensor/IHalSensor.h>
+//
+#include <mtkcam-interfaces/utils/hw/FleetingQueue.h>
+//
+#include <mtkcam-interfaces/utils/std/Format.h>
+#include <mtkcam-interfaces/utils/std/Time.h>
+//
+#include <mtkcam-interfaces/pipeline/hwnode/NodeId.h>
+//
+#include <mtkcam-interfaces/thirdparty/plugin/PipelinePlugin.h>
+#include <mtkcam-interfaces/thirdparty/plugin/PipelinePluginType.h>
+//
+#include <mtkcam-interfaces/aaahal/aaa_hal_ctrl/IHal3ACommon.h>
+#include <mtkcam-interfaces/feature/zsl/types.h>
+#include <mtkcam-interfaces/utils/cat/CamAutoTestLogger.h>
+#include <mtkcam-interfaces/utils/debug/Properties.h>  // NSCam::Utils::Properties::property_get_int32
+//
+#include <mtkcam-interfaces/utils/odt/IOnDeviceTuning.h>
+#include <mtkcam-interfaces/utils/ndd/INdd.h>
+
+#include <isp_tuning/isp_tuning.h>  // EIspProfile_T, EOperMode_*
+//
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <errno.h>
+#include <stdlib.h>
+#include <climits>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>  // shared_ptr
+#include <sstream>
+#include <string>         // string
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <thread>
+#include <unordered_map>  // unordered_map
+#include <utility>        // move
+#include <vector>         // vector
+#include <fstream>
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#endif
+
+#include "mtkcam-interfaces/hw/camsys/cam_coordinator/ICamCoordinator.h"
+#include "mtkcam-interfaces/feature/utils/FeatureCache.h"
+#if __has_include("LiteAlgo/MFNRAlgo-lite/MFNRAlgoLite.h") && \
+    __has_include("LiteAlgo/RawConditioner/RawConditioner.h")
+#include "LiteAlgo/MFNRAlgo-lite/MFNRAlgoLite.h"
+#include "LiteAlgo/RawConditioner/RawConditioner.h"
+#define MFNR_COUPLED_ALGO_AVAILABLE 1
+#define MFNR_RAW_CONDITIONER_AVAILABLE 1
+#else
+#define MFNR_COUPLED_ALGO_AVAILABLE 0
+#define MFNR_RAW_CONDITIONER_AVAILABLE 0
+#endif
+
+// using namespace NSCam;
+// using namespace plugin;
+using mcam::IImageBuffer;
+using NSCam::MSize;
+using NSCam::SENSOR_VHDR_MODE_ZVHDR;
+using NSCam::Type2Type;
+using NSCam::plugin::IMFNRCapability;
+using NSCam::plugin::IMFNRCapabilityFactory;
+using NSCam::plugin::IMFNRBufferManager;
+using NSCam::plugin::IMFNRBufferManagerFactory;
+using NSCam::plugin::MFNRMonitor;
+using NSCam::plugin::MFNRShotInfo;
+
+// using namespace mfll;
+using mfll::MfllMode;
+using mfll::MfllMode_NormalAis;
+using mfll::MfllMode_NormalMfll;
+using mfll::MfllMode_Off;
+using mfll::MfllMode_ZsdMfll;
+using mfll::MfllProperty;
+using mfll::MrpMode;
+
+// using namespace std;
+using std::make_shared;
+// using namespace NSCam::NSPipelinePlugin;
+using NSCam::NSPipelinePlugin::ePriority_Highest;
+using NSCam::NSPipelinePlugin::eTiming_P2;
+using NSCam::NSPipelinePlugin::Interceptor;
+using NSCam::NSPipelinePlugin::IspHidlStage;
+using NSCam::NSPipelinePlugin::MetadataPtr;
+using NSCam::NSPipelinePlugin::MTK_FEATURE_MFNR;
+using NSCam::NSPipelinePlugin::MultiFrame;
+using NSCam::NSPipelinePlugin::MultiFramePlugin;
+using NSCam::NSPipelinePlugin::PipelinePlugin;
+using NSCam::NSPipelinePlugin::PluginRegister;
+//
+using NSCam::camsys::camcoordinator::ICamCoordinator;
+
+using std::shared_ptr;
+using std::unordered_map;
+#if MFNR_COUPLED_ALGO_AVAILABLE
+namespace Coupled = mfnr::coupled;
+#if MFNR_RAW_CONDITIONER_AVAILABLE
+namespace Precond = mfnr::precondition;
+#endif
+#endif
+
+/******************************************************************************
+ *
+ ******************************************************************************/
+CAM_ULOG_DECLARE_MODULE_ID(MOD_P2_CAPTURE_LIB_MFNR);
+#define MY_LOGV(fmt, arg...) \
+  CAM_ULOGMV("(%d)[%s] " fmt, ::gettid(), __FUNCTION__, ##arg)
+#define MY_LOGD(fmt, arg...) \
+  CAM_ULOGMD("(%d)[%s] " fmt, ::gettid(), __FUNCTION__, ##arg)
+#define MY_LOGI(fmt, arg...) \
+  CAM_ULOGMI("(%d)[%s] " fmt, ::gettid(), __FUNCTION__, ##arg)
+#define MY_LOGW(fmt, arg...) \
+  CAM_ULOGMW("(%d)[%s] " fmt, ::gettid(), __FUNCTION__, ##arg)
+#define MY_LOGE(fmt, arg...) \
+  CAM_ULOGME("(%d)[%s] " fmt, ::gettid(), __FUNCTION__, ##arg)
+static constexpr const char* kCoupledCoreTag = "[mtkcam-core][MFNR-COUPLED]";
+//
+#define MY_LOGV_IF(cond, ...) \
+  do {                        \
+    if ((cond)) {             \
+      MY_LOGV(__VA_ARGS__);   \
+    }                         \
+  } while (0)
+#define MY_LOGD_IF(cond, ...) \
+  do {                        \
+    if ((cond)) {             \
+      MY_LOGD(__VA_ARGS__);   \
+    }                         \
+  } while (0)
+#define MY_LOGI_IF(cond, ...) \
+  do {                        \
+    if ((cond)) {             \
+      MY_LOGI(__VA_ARGS__);   \
+    }                         \
+  } while (0)
+#define MY_LOGW_IF(cond, ...) \
+  do {                        \
+    if ((cond)) {             \
+      MY_LOGW(__VA_ARGS__);   \
+    }                         \
+  } while (0)
+#define MY_LOGE_IF(cond, ...) \
+  do {                        \
+    if ((cond)) {             \
+      MY_LOGE(__VA_ARGS__);   \
+    }                         \
+  } while (0)
+//
+#define ASSERT(cond, msg)          \
+  do {                             \
+    if (!(cond)) {                 \
+      printf("Failed: %s\n", msg); \
+      return;                      \
+    }                              \
+  } while (0)
+
+#define __DEBUG  // enable debug
+
+#ifdef __DEBUG
+#define FUNCTION_SCOPE                                                       \
+  auto __scope_logger__ = [](char const* f) -> shared_ptr<const char> { \
+    CAM_ULOGMD("(%d)[%s] + ", ::gettid(), f);                                \
+    return shared_ptr<const char>(                                      \
+        f, [](char const* p) { CAM_ULOGMD("(%d)[%s] -", ::gettid(), p); });  \
+  }(__FUNCTION__)
+#else
+#define FUNCTION_SCOPE
+#endif
+
+/******************************************************************************
+ *
+ ******************************************************************************/
+class MFNRProviderImpl : public MultiFramePlugin::IProvider {
+  typedef MultiFramePlugin::Property Property;
+  typedef MultiFramePlugin::Selection Selection;
+  typedef MultiFramePlugin::Request::Ptr RequestPtr;
+  typedef MultiFramePlugin::RequestCallback::Ptr RequestCallbackPtr;
+  typedef MultiFramePlugin::RecommendedParam RecommendedParam;
+
+ public:
+  virtual const Property& property() {
+    static Property prop;
+    static bool inited;
+    static MINT32 mrpMode = 0;
+#ifdef MFB_MAX_FRAME
+    static MINT32 maxFrame = MFB_MAX_FRAME;
+#else
+    static MINT32 maxFrame = 8;
+#endif
+    if (!inited) {
+      /******************************************************************
+       * shout NOT set any MFNR plugin member variable in this scope!!
+       ******************************************************************/
+      prop.mName = "MTK MFNR";
+      prop.mFeatures = MTK_FEATURE_MFNR;
+      prop.mThumbnailTiming = eTiming_P2;
+      prop.mPriority = ePriority_Highest;
+      prop.mZsdBufferMaxNum = maxFrame;  // maximum frames requirement
+      prop.mNeedRrzoBuffer = MTRUE;      // rrzo requirement for BSS
+      inited = MTRUE;
+
+      maxFrame = NSCam::Utils::Properties::property_get_int32(
+          "vendor.debug.plugin.mfll.maxframe", prop.mZsdBufferMaxNum);
+
+      if (maxFrame != prop.mZsdBufferMaxNum) {
+        MY_LOGD("Max Frame is set to %d by adb command", maxFrame);
+        prop.mZsdBufferMaxNum = maxFrame;
+      }
+
+      // Memory Reduction Plan support since MFLL_MAKE_REVISION(4, 0, 0)
+      mrpMode = NSCam::Utils::Properties::property_get_int32(
+          "vendor.debug.plugin.mfll.mrpmode", 0);
+      MY_LOGI(
+          "%s property init: BFBLD_BASE/mfb:1 deep-coupled mode enabled, "
+          "final fusion remains in MTK P2/MFB/tuning chain",
+          kCoupledCoreTag);
+    }
+    mMrpMode = (mrpMode < 0 || mrpMode >= MrpMode::MrpMode_Size)
+                   ? MrpMode::MrpMode_BestPerformance
+                   : (MrpMode)mrpMode;
+    mMaxFrame = maxFrame;
+
+    return prop;
+  }
+
+  virtual bool negotiate(Selection& sel) {
+    FUNCTION_SCOPE;
+    int SelIndex = -1, SelCount = -1, ReqNum = -1;
+    MINT64 HidlQueryIndex = -1;
+    MBOOL needUpdateStrategy = MTRUE;
+    int sensorId = sel.mSensorId;
+
+    if (mCapability == nullptr) {
+      MY_LOGW("MFNR Capability is null, create new one");
+      mCapability = IMFNRCapabilityFactory::createCapability();
+    }
+
+    {
+      SelIndex = mCapability->getSelIndex(sel);
+      SelCount = mCapability->getSelCount(sel);
+      HidlQueryIndex = mCapability->getTuningIndex(sel);
+      if (MFLL_LIKELY(sel.mIMetadataHal.getControl() != NULL)) {
+        IMetadata::getEntry<MINT32>(sel.mIMetadataHal.getControl().get(),
+                                    MTK_PIPELINE_REQUEST_NUMBER,
+                                    ReqNum);
+      }
+    }
+
+    MY_LOGD("Collected Selection:(%d/%d), ISP mode: %d, sensorId:%d, Req(%d)",
+            SelIndex, SelCount, sel.mIspHidlStage, sensorId, ReqNum);
+    MY_LOGI("%s negotiate enter: sensorId=%d req=%d selIndex=%d/%d",
+            kCoupledCoreTag, sensorId, ReqNum, SelIndex, SelCount);
+
+    //  create MFNRShotInfo
+    if (SelIndex == 0) {
+      mZSDMode = sel.mState.mZslRequest && sel.mState.mZslPoolReady;
+      mFlashOn = sel.mState.mFlashFired;
+      mRealIso = sel.mState.mPredictIso <= 0 ? 0 : sel.mState.mPredictIso;
+      mShutterTime =
+          sel.mState.mPredictShutter <= 0 ? 0 : sel.mState.mPredictShutter;
+      mSensorMode = -1;
+
+      // update sensor mode if 4 cell is enabled
+      if (MFLL_LIKELY(sel.mIMetadataHal.getControl() != NULL)) {
+        IMetadata* pHalMeta = sel.mIMetadataHal.getControl().get();
+        MUINT8 enable = 0;
+        if (!IMetadata::getEntry<MUINT8>(
+                pHalMeta, MTK_HAL_REQUEST_REMOSAIC_ENABLE, enable)) {
+          MY_LOGW(
+              "%s: cannot retrieve MTK_HAL_REQUEST_REMOSAIC_ENABLE from HAL "
+              "additional metadata, assume it to 0",
+              __FUNCTION__);
+        }
+        if (enable)
+          mSensorMode = sel.mState.mSensorMode;
+      }
+
+      if (MFLL_UNLIKELY(mFlashOn && mZSDMode)) {
+        MY_LOGD("do not use ZSD buffers due to Flash MFNR");
+        mZSDMode = MFALSE;
+      }
+
+      MINT32 key = mCapability->getUniqueKey(sel);
+      for (auto iter : mReqRecorder) {
+        if (ReqNum == iter.second) {
+          key = getUniqueKey(iter.first);
+          MY_LOGI("Exist same Req(%d) with Sensor(%d), current sensor(%d)"
+            ", use exist uniqueKey(%d)", ReqNum, iter.first, sensorId, key);
+        }
+      }
+      mReqRecorder[sensorId] = ReqNum;
+      setUniqueKey(key, sensorId);
+      {
+        std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+        needUpdateStrategy =
+          mCapability->getRecommendShot(mShots[sensorId], sel, HidlQueryIndex);
+      }
+
+#ifdef MFB_SUPPORT
+      MINT32 mfbSupport = NSCam::Utils::Properties::property_get_int32(
+          "vendor.debug.plugin.mfb.support", MFB_SUPPORT);
+      if (mfbSupport == 0) {
+        MY_LOGD("MFB SUPPORT is 0, disable MFNR.");
+        return false;
+      }
+#endif
+      if (MFLL_LIKELY(sel.mIMetadataApp.getControl() != NULL)) {
+        IMetadata* pAppMeta = sel.mIMetadataApp.getControl().get();
+        mMfbMode = updateMfbMode(pAppMeta, mZSDMode);
+      }
+
+      const MfllMode originalMode = mMfbMode;
+      if (mMfbMode != MfllMode_Off && mMfbMode != MfllMode_NormalMfll &&
+          mMfbMode != MfllMode_ZsdMfll) {
+        mMfbMode = mZSDMode ? MfllMode_ZsdMfll : MfllMode_NormalMfll;
+        MY_LOGW("%s force mfb:1(MFLL): mode %d -> %d (zsd=%d)",
+                kCoupledCoreTag, originalMode, mMfbMode, mZSDMode);
+      } else {
+        MY_LOGI("%s mfb mode accepted: %d (zsd=%d)", kCoupledCoreTag,
+                mMfbMode, mZSDMode);
+      }
+
+      if (MFLL_UNLIKELY(mMfbMode == MfllMode_Off)) {
+        MY_LOGW("%s skip MFNR because mode is OFF after negotiation",
+                kCoupledCoreTag);
+        return false;
+      }
+
+      createShotInfo(sel.mIspHidlStage, sensorId,
+                     sel.mIMetadataApp.getControl() != NULL
+                         ? sel.mIMetadataApp.getControl().get()
+                         : NULL);
+#ifdef __DEBUG
+      dumpShotInfo();
+#endif
+
+      if (isZsdMode(mMfbMode)) {
+        sel.mDecision.mZslEnabled = NSCam::ZslPolicy::eZslFlow_PREFER_ON;
+      } else {
+        sel.mDecision.mZslEnabled = NSCam::ZslPolicy::eZslFlow_OFF;
+      }
+      sel.mDecision.mZslPolicy.mPolicy = NSCam::ZslPolicy::AFStable |
+                                         NSCam::ZslPolicy::AESoftStable |
+                                         NSCam::ZslPolicy::ContinuousFrame |
+                                         NSCam::ZslPolicy::ZeroShutterDelay;
+      sel.mDecision.mZslPolicy.mTimeouts = 200;
+    }
+
+    // get MFNRShotInfo
+    shared_ptr<MFNRShotInfo> pShotInfo =
+                             getShotInfo(getUniqueKey(sensorId), sensorId);
+    if (MFLL_UNLIKELY(pShotInfo.get() == nullptr)) {
+      removeShotInfo(getUniqueKey(sensorId), sensorId);
+      MY_LOGE("get MFNRShotInfo instance failed! cannot apply MFNR shot.");
+      return false;
+    }
+
+    if (SelIndex == 0) {
+      mCapability->setSrcSize(pShotInfo, sel);
+
+      if (!mCapability->updateMultiCamInfo(pShotInfo, sel)) {
+        removeShotInfo(getUniqueKey(sensorId), sensorId);
+        MY_LOGE("MFNR Provider is not support for mfnrcore(%s)",
+                pShotInfo->getMfnrCoreVersionString().c_str());
+        return false;
+      }
+
+      pShotInfo->setMaxFrameNum(mMaxFrame);
+      pShotInfo->setIsphidlFrameNum(SelCount);
+
+      if (needUpdateStrategy) {
+        pShotInfo->setSensorMode(mSensorMode);
+        pShotInfo->updateMfllStrategy();
+      }
+
+      MY_LOGD(
+          "realIso = %d, shutterTime = %d, finalRealIso = %d, finalShutterTime "
+          "= %d",
+          pShotInfo->getRealIso(), pShotInfo->getShutterTime(),
+          pShotInfo->getFinalIso(), pShotInfo->getFinalShutterTime());
+      mRecommendedKey =
+          mCapability->generateRecommendedKey(pShotInfo->getNvramIndex());
+    }
+
+    SelCount = mCapability->updateSelection(pShotInfo, sel);
+    CAT_LOGD("[CAT][MFNR] frames_captured:%d", SelCount);
+
+    if (!mCapability->getEnableMfnr(pShotInfo, sel) || SelCount == 0 ||
+        !mCapability->updateInputBufferInfo(pShotInfo, sel)) {
+      removeShotInfo(getUniqueKey(sensorId), sensorId);
+      return false;
+    }
+
+    mYuvAlign = mCapability->getYUVAlign();
+    mQYuvAlign = mCapability->getQYUVAlign();
+    mMYuvAlign = mCapability->getMYUVAlign();
+
+    sel.mIBufferFull.setRequired(MTRUE).setAlignment(mYuvAlign.w, mYuvAlign.h);
+    sel.mIBufferSpecified.setRequired(MTRUE).setAlignment(mQYuvAlign.w,
+                                                          mQYuvAlign.h);
+    sel.mIMetadataDynamic.setRequired(MTRUE);
+    sel.mIMetadataApp.setRequired(MTRUE);
+    sel.mIMetadataHal.setRequired(MTRUE);
+
+    // Without control metadata, it's no need to append additional metadata
+    // Use default mfnr setting
+    if (sel.mIMetadataApp.getControl() != NULL) {
+      // per frame
+      {
+        MetadataPtr pAppAddtional = make_shared<IMetadata>();
+        MetadataPtr pHalAddtional = make_shared<IMetadata>();
+
+        IMetadata* pAppMeta = pAppAddtional.get();
+        IMetadata* pHalMeta = pHalAddtional.get();
+
+        // trun off lpnr when MFNR is triggered in isp 7
+        IMetadata::setEntry<MINT32>(pAppMeta, MTK_CONTROL_CAPTURE_SINGLE_YUV_NR,
+                                    0);
+
+        // clone partial control metadata to additional metadata
+        {
+          IMetadata* pAppMetaControl = sel.mIMetadataApp.getControl().get();
+          // flash mode
+          {
+            MUINT8 flashMode = MTK_FLASH_MODE_OFF;
+            if (!IMetadata::getEntry<MUINT8>(pAppMetaControl, MTK_FLASH_MODE,
+                                             flashMode)) {
+              MY_LOGW(
+                  "%s: cannot retrieve MTK_FLASH_MODE from APP control "
+                  "metadata, assume "
+                  "it to MTK_FLASH_MODE_OFF",
+                  __FUNCTION__);
+            }
+            IMetadata::setEntry<MUINT8>(pAppMeta, MTK_FLASH_MODE, flashMode);
+          }
+        }
+
+        // update unique key
+        IMetadata::setEntry<MINT32>(pHalMeta, MTK_FEATURE_MULTIFRAME_UNIQUE_KEY,
+                                    getUniqueKey(sensorId));
+        IMetadata::setEntry<MINT32>(pHalMeta,
+                                    MTK_FEATURE_MFNR_NVRAM_DECISION_ISO,
+                                    pShotInfo->getFinalIso());
+
+        {
+          mCapability->updateInputMeta(pShotInfo, sel, pHalMeta,
+                                       mRecommendedKey);
+        }
+
+        IMetadata::setEntry<MINT32>(pHalMeta, MTK_FEATURE_MFNR_FINAL_EXP,
+                                    pShotInfo->getFinalShutterTime());
+        IMetadata::setEntry<MINT32>(pHalMeta, MTK_FEATURE_MFNR_OPEN_ID,
+                                    sensorId);
+        // if (mCapability->isNeedDCESO(pShotInfo) == MTRUE)
+        //   IMetadata::setEntry<MUINT8>(
+        //       pHalMeta, MTK_FEATURE_CAP_PIPE_DCE_CONTROL,
+        //       SelIndex ? MTK_FEATURE_CAP_PIPE_DCE_MANUAL_DISABLE
+        //                : MTK_FEATURE_CAP_PIPE_DCE_ENABLE_BUT_NOT_APPLY);
+        updatePerFrameMetadata(pShotInfo.get(), pAppMeta, pHalMeta,
+                               (SelIndex + 1 == SelCount));
+
+        sel.mIMetadataApp.setAddtional(pAppAddtional);
+        sel.mIMetadataHal.setAddtional(pHalAddtional);
+      }
+
+      // dummy frame
+      {
+        MetadataPtr pAppDummy = make_shared<IMetadata>();
+        MetadataPtr pHalDummy = make_shared<IMetadata>();
+
+        IMetadata* pAppMeta = pAppDummy.get();
+        IMetadata* pHalMeta = pHalDummy.get();
+
+        // first frame
+        if (SelIndex == 0) {
+          sel.mFrontDummy = pShotInfo->getDummyFrameNum();
+          if (pShotInfo->getIsFlashOn()) {
+            IMetadata::setEntry<MBOOL>(pHalMeta,
+                                       MTK_3A_DUMMY_BEFORE_REQUEST_FRAME, 1);
+          }
+          // need pure raw for MFNR flow
+          IMetadata::setEntry<MINT32>(pHalMeta, MTK_ISPHAL_IMGO_TYPE, 1);
+        }
+
+        // last frame
+        if (SelIndex + 1 == SelCount) {
+          sel.mPostDummy = pShotInfo->getDelayFrameNum();
+          IMetadata::setEntry<MBOOL>(pHalMeta, MTK_3A_DUMMY_AFTER_REQUEST_FRAME,
+                                     1);
+          IMetadata::setEntry<MINT32>(pHalMeta, MTK_ISPHAL_IMGO_TYPE, 1);
+        }
+
+        sel.mIMetadataApp.setDummy(pAppDummy);
+        sel.mIMetadataHal.setDummy(pHalDummy);
+      }
+    }
+
+    if (SelIndex == 0) {
+      if (!mCapability->updateOutputBufferInfo(sel)) {
+        removeShotInfo(getUniqueKey(sensorId), sensorId);
+        MY_LOGE("MFNR Provider is not support for mfnrcore(%s)",
+                pShotInfo->getMfnrCoreVersionString().c_str());
+        return false;
+      }
+
+      sel.mOMetadataApp.setRequired(MTRUE);
+      sel.mOMetadataHal.setRequired(MTRUE);
+
+    } else {
+      sel.mOBufferFull.setRequired(MFALSE);
+      sel.mOBufferFull2.setRequired(MFALSE);
+      sel.mOBufferThumbnail.setRequired(MFALSE);
+      sel.mOMetadataApp.setRequired(MFALSE);
+      sel.mOMetadataHal.setRequired(MFALSE);
+    }
+
+    if (SelIndex + 1 == SelCount) {
+      bool isPublish = false;
+      {
+        std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+        isPublish =
+            mCapability->publishShotInfo(pShotInfo, sel, mRecommendedKey);
+      }
+      if (isPublish) {
+        removeShotInfo(getUniqueKey(sensorId), sensorId);
+      }
+      mReqRecorder.erase(sensorId);
+#ifdef __DEBUG
+      dumpShotInfo();
+#endif
+    }
+    return true;
+  }
+
+  virtual void init() {
+    FUNCTION_SCOPE;
+    int monitorTimeStep = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.plugin.mfll.monitor.timestep", 0);
+    bool monitorMib = NSCam::Utils::Properties::property_get_bool(
+        "vendor.debug.plugin.mfll.monitor.mib", true);
+
+    mMonitor = make_shared<MFNRMonitor>();
+    if (mMonitor) {
+      mMonitor->setMonitorTimeStep(monitorTimeStep);
+      mMonitor->setMibMonitorReport(monitorMib);
+    }
+    if (mCapability == nullptr) {
+      mCapability = IMFNRCapabilityFactory::createCapability();
+    }
+
+    mBufferManager = IMFNRBufferManagerFactory::createBufferManager();
+    mEnableEisCrop = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.camera.capture.eisCrop.enable", 1);
+
+    mNdd = NSCam::TuningUtils::INdd::getInstance();
+    MY_LOGI(
+        "%s init switches: codeEnable=%d propKey=vendor.debug.mfnralgo.enable "
+        "dumpProp=vendor.debug.mfnralgo.dump rawCondCodeEnable=%d",
+        kCoupledCoreTag, mEnableCoupledAlgoCodeSwitch ? 1 : 0,
+        mEnableRawConditionerCodeSwitch ? 1 : 0);
+  }
+
+  virtual bool queryRecommendedFrameSetting(RecommendedParam& param) {
+    FUNCTION_SCOPE;
+
+    if (mCapability == nullptr) {
+      mCapability = IMFNRCapabilityFactory::createCapability();
+    }
+#ifdef ISP_HIDL_TEMP_SOL_WITHOUT_TUNING_INDEX_HINT
+    MY_LOGW("%s: this function is not support due to temp solution is work.",
+            __FUNCTION__);
+#endif
+  // no need to queryRecommended since isp7
+#if 0
+    MINT32 isp_hint = 0;
+    if (!IMetadata::getEntry<MINT32>(param.pAppMetadata,
+                                     MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING,
+                                     isp_hint)) {
+      MY_LOGW("cannot get MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING");
+    }
+    if (isp_hint != MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING_MFNR) {
+      MY_LOGW("isp tuning hint:%d not MFNR", isp_hint);
+      return false;
+    }
+
+    MUINT8 AEmode = MTK_CONTROL_AE_MODE_OFF;
+    MINT32 Sensor_Sensitivity = 0;
+    MINT64 Sensor_Exposure_Time = 0;
+    MINT32 Cam_ID = 0;
+    if (!IMetadata::getEntry<MUINT8>(param.pAppMetadata, MTK_CONTROL_AE_MODE,
+                                     AEmode)) {
+      MY_LOGW("cannot get MTK_CONTROL_AE_MODE, use default mode off");
+    } else {
+      MY_LOGD("MTK_CONTROL_AE_MODE: %d", AEmode);
+    }
+
+    if (!IMetadata::getEntry<MINT32>(param.pAppMetadata, MTK_SENSOR_SENSITIVITY,
+                                     Sensor_Sensitivity)) {
+      MY_LOGW("cannot get MTK_SENSOR_SENSITIVITY");
+    } else {
+      MY_LOGD("MTK_SENSOR_SENSITIVITY: %d", Sensor_Sensitivity);
+    }
+
+    if (!IMetadata::getEntry<MINT64>(param.pAppMetadata,
+                                     MTK_SENSOR_EXPOSURE_TIME,
+                                     Sensor_Exposure_Time)) {
+      MY_LOGW("cannot get MTK_SENSOR_EXPOSURE_TIME");
+    } else {
+      MY_LOGD("MTK_SENSOR_EXPOSURE_TIME: %" PRId64 "", Sensor_Exposure_Time);
+    }
+
+    if (!IMetadata::getEntry<MINT32>(param.pAppMetadata,
+                                     MTK_MULTI_CAM_MASTER_ID, Cam_ID)) {
+      MY_LOGW("cannot get MTK_MULTI_CAM_MASTER_ID");
+    } else {
+      MY_LOGD("MTK_MULTI_CAM_MASTER_ID: %d", Cam_ID);
+    }
+
+    shared_ptr<MFNRShotInfo> pShotInfo;
+    {
+      std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+      pShotInfo = make_shared<MFNRShotInfo>(
+          static_cast<MINT32>(NSCam::Utils::TimeTool::getReadableTime()),
+          Cam_ID, MfllMode_NormalMfll, Sensor_Sensitivity, Sensor_Exposure_Time,
+          (AEmode == MTK_CONTROL_AE_MODE_ON_ALWAYS_FLASH),
+          const_cast<IMetadata*>(param.pAppMetadata));
+
+      if (MFLL_UNLIKELY(pShotInfo.get() == nullptr)) {
+        MY_LOGE("get MFNRShotInfo instance failed! cannot process MFNR shot.");
+        return false;
+      }
+    }
+    pShotInfo->setMaxFrameNum(mMaxFrame);
+    pShotInfo->updateMfllStrategy();
+    int CaptureNum = pShotInfo->getCaptureNum();
+    MY_LOGD("CaptureNum: %d", CaptureNum);
+    if (CaptureNum <= 1) {
+      MY_LOGD("Do Not recommend to do MFNR");
+      return false;
+    }
+
+    MINT64 recommendKey =
+        mCapability->generateRecommendedKey(pShotInfo->getNvramIndex());
+    // store shot instance to mRecommendQueue
+    {
+      std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+
+      mCapability->publishShotInfo(pShotInfo, recommendKey);
+    }
+
+    for (int i = 0; i < CaptureNum; i++) {
+      shared_ptr<IMetadata> pAppAddtional = make_shared<IMetadata>();
+      IMetadata* pAppMeta = pAppAddtional.get();
+      IMetadata::setEntry<MINT32>(
+          pAppMeta, MTK_CONTROL_CAPTURE_HINT_FOR_ISP_FRAME_INDEX, i);
+      IMetadata::setEntry<MINT32>(
+          pAppMeta, MTK_CONTROL_CAPTURE_HINT_FOR_ISP_FRAME_COUNT, CaptureNum);
+      IMetadata::setEntry<MINT32>(pAppMeta,
+                                  MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING,
+                                  MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING_MFNR);
+      IMetadata::setEntry<MINT64>(
+          pAppMeta, MTK_CONTROL_CAPTURE_HINT_FOR_ISP_FRAME_TUNING_INDEX,
+          recommendKey);
+      param.framesSetting.push_back(pAppAddtional);
+    }
+    MY_LOGD("RecommendedParam.framesSetting size: %zu, tuning index:%d",
+            param.framesSetting.size(), pShotInfo->getNvramIndex());
+#else
+    int CaptureNum = 6;
+    for (int i = 0; i < CaptureNum; i++) {
+      shared_ptr<IMetadata> pAppAddtional = make_shared<IMetadata>();
+      IMetadata* pAppMeta = pAppAddtional.get();
+      IMetadata::setEntry<MINT32>(
+          pAppMeta, MTK_CONTROL_CAPTURE_HINT_FOR_ISP_FRAME_INDEX, i);
+      IMetadata::setEntry<MINT32>(
+          pAppMeta, MTK_CONTROL_CAPTURE_HINT_FOR_ISP_FRAME_COUNT, CaptureNum);
+      IMetadata::setEntry<MINT32>(pAppMeta,
+                                  MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING,
+                                  MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING_MFNR);
+      param.framesSetting.push_back(pAppAddtional);
+    }
+    MY_LOGD("RecommendedParam.framesSetting size: %zu",
+             param.framesSetting.size());
+#endif
+    return true;
+  }
+
+  virtual bool process(RequestPtr pRequest, RequestCallbackPtr pCallback) {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mProcessMx)> lk(mProcessMx);
+
+    // restore callback function for abort API
+    if (pCallback != nullptr) {
+      m_callbackprt = pCallback;
+    }
+
+    int sensorId = pRequest->mSensorId;
+    // maybe need to keep a copy in member<sp>
+    IMetadata* pAppMeta = pRequest->mIMetadataApp->acquire();
+    IMetadata* pHalMeta = pRequest->mIMetadataHal->acquire();
+    IMetadata* pHalMetaDynamic = pRequest->mIMetadataDynamic->acquire();
+    MINT32 processUniqueKey = 0;
+    MINT32 ISP_TuningHint =
+        MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING_DEFAULT_NONE;
+
+#if (SUPPORT_YUV_BSS == 0)
+    MINT8 RequestIndex = pRequest->mRequestBSSIndex;
+    MINT8 RequestCount = pRequest->mRequestBSSCount;
+#else
+    MUINT8 RequestIndex = pRequest->mRequestIndex;
+    MUINT8 RequestCount = pRequest->mRequestCount;
+#endif
+    MY_LOGI(
+        "%s process enter: sensorId=%d requestIndex=%d requestCount=%d "
+        "coupled-preselect=enabled final-fusion=platform(P2/MFB/tuning)",
+        kCoupledCoreTag, sensorId, static_cast<int>(RequestIndex),
+        static_cast<int>(RequestCount));
+
+    // clean to zero
+    IMetadata::setEntry<MUINT8>(pHalMeta, MTK_ISP_P2_TUNING_UPDATE_MODE, 0);
+
+    if (!IMetadata::getEntry<MINT32>(
+            pHalMeta, MTK_FEATURE_MULTIFRAME_UNIQUE_KEY, processUniqueKey)) {
+      MY_LOGE("cannot get unique about MFNR capture");
+      return false;
+    }
+
+    if (!IMetadata::getEntry<MINT32>(pAppMeta,
+                                     MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING,
+                                     ISP_TuningHint)) {
+      MY_LOGW("cannot get capture hint for ISP tuning");
+    }
+
+    // get MFNRShotInfo
+    shared_ptr<MFNRShotInfo> pShotInfo
+        = getShotInfo(processUniqueKey, sensorId);
+    if (MFLL_UNLIKELY(pShotInfo.get() == nullptr)) {
+      removeShotInfo(processUniqueKey, sensorId);
+      MY_LOGE("get MFNRShotInfo[%d] instance(%d) failed!"
+              "cannot process MFNR shot.", sensorId, processUniqueKey);
+      return false;
+    }
+
+    if (RequestIndex == 0) {
+      {
+        std::lock_guard<std::mutex> __l(m_futureExeMx);
+        auto t1 =
+          std::async(std::launch::async, [&]() {
+            MFLL_THREAD_NAME("initMfnrCore");
+            if (mBufferManager)
+              mBufferManager->process(pShotInfo->getSizeSrc());
+            pShotInfo->setIspTuningHint(ISP_TuningHint);
+            pShotInfo->setMrpMode(mMrpMode);
+            pShotInfo->setRealBlendNum(RequestCount);
+            pShotInfo->setMainFrameAppMetaIn(
+                        pRequest->mIMetadataApp->acquire());
+            pShotInfo->setMainFrameHalMetaIn(
+                        pRequest->mIMetadataHal->acquire());
+            pShotInfo->setMainFrameHalMetaOut(pRequest->mOMetadataHal ?
+                        pRequest->mOMetadataHal->acquire() : nullptr);
+            pShotInfo->setMainFrameAppMetaOut(
+                        pRequest->mOMetadataApp->acquire());
+            pShotInfo->initMfnrCore(mBufferManager);  // init MFNR controller
+          });
+        m_futureExe = std::shared_future<void>(std::move(t1));
+      }
+
+      // wait initMfnrCore() done
+      std::shared_future<void> t1;
+      {
+        std::lock_guard<std::mutex> __l(m_futureExeMx);
+        t1 = m_futureExe;
+      }
+
+      if (t1.valid())
+        t1.wait();
+    }
+
+    /* create IMfllImageBuffer of Full/ Quarter YUV */
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_yuv_full =
+        IMfllImageBuffer::createInstance("MFNRP-FullYuv");
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_yuv_quarter =
+        IMfllImageBuffer::createInstance("MFNRP-QuarterYuv");
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_tncso =
+        IMfllImageBuffer::createInstance("MFNRP-Tncso");
+    shared_ptr<IMfllImageBuffer> mfllMixWorkingBuf =
+        IMfllImageBuffer::createInstance("MFNRP-MixWorking");
+    shared_ptr<IMfllImageBuffer> mfllMixWorkingBuf2 =
+        IMfllImageBuffer::createInstance("MFNRP-MixWorking2");
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_thumbnail =
+        IMfllImageBuffer::createInstance("MFNRP-Thumbnail");
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_semantic =
+        IMfllImageBuffer::createInstance("MFNRP-Semantic");
+
+    if (pRequest->mIBufferFull != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mIBufferFull->acquire();
+      MY_LOGD("[IN] Full image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllImgBuf_yuv_full->setImageBuffer(pImgBuffer);
+      mfllImgBuf_yuv_full->setAligned(mYuvAlign.w, mYuvAlign.h);
+    }
+    if (pRequest->mIBufferSpecified != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mIBufferSpecified->acquire();
+      MY_LOGD("[IN] Quarter image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllImgBuf_yuv_quarter->setImageBuffer(pImgBuffer);
+      mfllImgBuf_yuv_quarter->setAligned(mQYuvAlign.w, mQYuvAlign.h);
+    }
+    if (pRequest->mIBufferTNCS != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mIBufferTNCS->acquire();
+      MY_LOGD("[IN] TNCSO image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllImgBuf_tncso->setImageBuffer(pImgBuffer);
+    }
+    if (pRequest->mOBufferFull != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mOBufferFull->acquire();
+      MY_LOGD("[OUT] Full image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllMixWorkingBuf->setImageBuffer(pImgBuffer);
+
+      MY_LOGD("[OUT] Full image transform %d",
+              pRequest->mOBufferFull->getImageTransform());
+      NSCam::MRect crop = pRequest->mOBufferFull->getImageCropRegion();
+      if (mEnableEisCrop)
+        getEisCrop(pRequest, crop);
+      MY_LOGD("[OUT] Full image crop region (%d, %d, %d x %d)",
+               crop.p.x, crop.p.y, crop.s.w, crop.s.h);
+      ndd_odt_crop(pRequest, crop);
+      pShotInfo->setOutputBufToMfnrCore(
+        mfllMixWorkingBuf, pRequest->mOBufferFull->getImageTransform(), crop);
+    }
+    if (pRequest->mOBufferFull2 != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mOBufferFull2->acquire();
+      MY_LOGD("[OUT] Full2 image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllMixWorkingBuf2->setImageBuffer(pImgBuffer);
+
+      MY_LOGD("[OUT] Full2 image transform %d",
+              pRequest->mOBufferFull2->getImageTransform());
+      NSCam::MRect crop = pRequest->mOBufferFull2->getImageCropRegion();
+      if (mEnableEisCrop)
+        getEisCrop(pRequest, crop);
+      MY_LOGD("[OUT] Full2 image crop region (%d, %d, %d x %d)", crop.p.x,
+              crop.p.y, crop.s.w, crop.s.h);
+      ndd_odt_crop(pRequest, crop);
+      pShotInfo->setOutputBuf2ToMfnrCore(
+          mfllMixWorkingBuf2, pRequest->mOBufferFull2->getImageTransform(),
+          pRequest->mOBufferFull2->getImageCropRegion());
+    }
+    if (pRequest->mOBufferThumbnail != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mOBufferThumbnail->acquire();
+      MY_LOGD("[OUT] Thumbnail image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllImgBuf_thumbnail->setImageBuffer(pImgBuffer);
+
+      MY_LOGD("[OUT] Thumbnail image transform %d",
+              pRequest->mOBufferThumbnail->getImageTransform());
+      NSCam::MRect crop = pRequest->mOBufferThumbnail->getImageCropRegion();
+      if (mEnableEisCrop)
+        getEisCrop(pRequest, crop);
+      MY_LOGD("[OUT] Thumbnail image crop region (%d, %d, %d x %d)", crop.p.x,
+              crop.p.y, crop.s.w, crop.s.h);
+      ndd_odt_crop(pRequest, crop);
+      pShotInfo->setThumbnailBufToMfnrCore(
+          mfllImgBuf_thumbnail,
+          pRequest->mOBufferThumbnail->getImageTransform(),
+          pRequest->mOBufferThumbnail->getImageCropRegion());
+    }
+    if (pRequest->mOBufferSemanticMap != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = pRequest->mOBufferSemanticMap->acquire();
+      MY_LOGD("[OUT] SemanticMap image VA: %p, Size(%dx%d)",
+              (void*)pImgBuffer->getBufVA(0), pImgBuffer->getImgSize().w,
+              pImgBuffer->getImgSize().h);
+      mfllImgBuf_semantic->setImageBuffer(pImgBuffer);
+      pShotInfo->setSemanticBufToMfnrCore(
+          mfllImgBuf_semantic,
+          pRequest->mOBufferSemanticMap->getImageTransform(),
+          pRequest->mOBufferSemanticMap->getImageCropRegion());
+
+      if (pRequest->mIBufferFull != nullptr &&
+          pRequest->mOBufferFull != nullptr &&
+          pRequest->mOMetadataApp != nullptr) {
+        auto div_round = [](MINT32 const numerator, MINT32 const denominator)
+        -> MINT32 {
+          return ((numerator < 0) ^ (denominator < 0)) ?
+              ((numerator - denominator/2)/denominator) :
+              ((numerator + denominator/2)/denominator);
+        };
+        auto refineSize = [&](MSize const& srcSize,
+                             MSize const& dstSize,
+                             MRect& srcCrop) -> MVOID {
+          MRect srcCropRegion = srcCrop;
+          srcCrop.s.w = div_round(dstSize.w * srcCrop.s.w, srcSize.w);
+          srcCrop.s.h = div_round(dstSize.h * srcCrop.s.h, srcSize.h);
+          srcCrop.s.w &= ~(0x1);
+          srcCrop.s.h &= ~(0x1);
+          srcCrop.p.x = div_round(srcCropRegion.p.x * dstSize.w, srcSize.w);
+          srcCrop.p.y = div_round(srcCropRegion.p.y * dstSize.h, srcSize.h);
+          MY_LOGD(
+            "srcSize:(%dx%d) dstSize:(%dx%d) original srcCropRegion:"
+            "(%d,%d)(%dx%d) final semantic Crop:(%d,%d)(%dx%d)\n",
+            srcSize.w, srcSize.h, dstSize.w, dstSize.h,
+            srcCropRegion.p.x, srcCropRegion.p.y,
+            srcCropRegion.s.w, srcCropRegion.s.h,
+            srcCrop.p.x, srcCrop.p.y, srcCrop.s.w, srcCrop.s.h);
+        };
+        MRect aiSegCropInfo = pRequest->mOBufferFull->getImageCropRegion();
+        refineSize(pRequest->mIBufferFull->acquire()->getImgSize(),
+                   MSize(400, 400),
+                   aiSegCropInfo);
+        IMetadata::setEntry<MRect>(pRequest->mOMetadataApp->acquire(),
+            MTK_POSTPROCDEV_CAPTURE_AISEG_CROP_INFO, aiSegCropInfo);
+        MY_LOGD("set MTK_POSTPROCDEV_CAPTURE_AISEG_CROP_INFO: crop info"
+            "(%d, %d, %dx%d)", aiSegCropInfo.p.x, aiSegCropInfo.p.y,
+            aiSegCropInfo.s.w, aiSegCropInfo.s.h);
+      }
+    }
+
+    if (pRequest->mIMetadataDynamic != nullptr) {
+      IMetadata* meta = pRequest->mIMetadataDynamic->acquire();
+      if (meta != NULL)
+        MY_LOGD("[IN] Dynamic metadata count: %" PRId32 "", meta->count());
+      else
+        MY_LOGD("[IN] Dynamic metadata Empty");
+    }
+
+    MY_LOGD("collected request(%d/%d)", RequestIndex, RequestCount);
+
+    IMetadata::Memory ae_info;
+    if (IMetadata::getEntry<IMetadata::Memory>(
+            pHalMeta, MTK_3A_AE_PERFRAME_RESULT, ae_info)) {
+      if (ae_info.size() != sizeof(struct mtk::hal3a::mtk_hal3a_ae_info)) {
+        MY_LOGE("ae_info info mismatch %zu,%zu", ae_info.size(),
+                sizeof(struct mtk::hal3a::mtk_hal3a_ae_info));
+      }
+
+      // parse af state
+      MUINT8 af_state = 0;
+      std::string af_state_str;
+      if (!IMetadata::getEntry<MUINT8>(pHalMetaDynamic, MTK_CONTROL_AF_STATE,
+                                       af_state)) {
+        MY_LOGE("Cannot parse MTK_CONTROL_AF_STATE");
+        af_state_str = "unknown";
+      } else {
+        if (af_state == MTK_CONTROL_AF_STATE_PASSIVE_SCAN)
+          af_state_str = "unlocked/passive_scan";
+        else if (af_state == MTK_CONTROL_AF_STATE_ACTIVE_SCAN)
+          af_state_str = "unlocked/active_scan";
+        else
+          af_state_str = "locked";
+      }
+
+      auto info = reinterpret_cast<const struct mtk::hal3a::mtk_hal3a_ae_info*>(
+          ae_info.array());
+
+      if (info == nullptr) {
+        MY_LOGW("AE info is null");
+      } else {
+        MY_LOGD(
+            "iso:%d shutter:%d sensorG:%d dgnG:%d"
+            " ev_level:%d hdr_ratio:%u af_state:%s",
+            info->ae_iso, info->ae_exposure_time, info->ae_sensor_gain,
+            info->ae_dgn_gain, info->real_light_value_x10, info->full_ratio,
+            af_state_str.c_str());
+      }
+
+    } else {
+      MY_LOGE("Cannot parse ae info");
+    }
+
+    if (MFLL_UNLIKELY(mvRequests.size() != RequestIndex))
+      MY_LOGE("Input sequence of requests from P2A is wrong");
+
+    mvRequests.push_back(pRequest);
+    MY_LOGI("%s collect frame for coupled preselect: requestIndex=%d total=%zu",
+            kCoupledCoreTag, static_cast<int>(RequestIndex), mvRequests.size());
+
+    if (RequestIndex == RequestCount - 1) {
+      vector<size_t> coupledSelectedOrder;
+#if MFNR_COUPLED_ALGO_AVAILABLE
+      runCoupledAlgo(mvRequests, processUniqueKey, sensorId,
+                     static_cast<int>(RequestCount), &coupledSelectedOrder);
+#else
+      MY_LOGW("%s MFNRAlgo code is not available in this build, skip run",
+              kCoupledCoreTag);
+#endif
+
+      vector<RequestPtr> queueRequests;
+      queueRequests.reserve(mvRequests.size());
+      if (!coupledSelectedOrder.empty()) {
+        for (size_t i = 0; i < coupledSelectedOrder.size(); ++i) {
+          const size_t reqIdx = coupledSelectedOrder[i];
+          if (reqIdx >= mvRequests.size()) {
+            MY_LOGW("%s coupled selected index out of range: idx=%zu size=%zu",
+                    kCoupledCoreTag, reqIdx, mvRequests.size());
+            continue;
+          }
+          if (mvRequests[reqIdx] == nullptr) {
+            MY_LOGW("%s coupled selected request is null: idx=%zu",
+                    kCoupledCoreTag, reqIdx);
+            continue;
+          }
+          queueRequests.push_back(mvRequests[reqIdx]);
+        }
+      }
+      if (queueRequests.empty()) {
+        MY_LOGW("%s coupled selected order empty -> fallback queue all frames",
+                kCoupledCoreTag);
+        for (size_t i = 0; i < mvRequests.size(); ++i) {
+          if (mvRequests[i] != nullptr) {
+            queueRequests.push_back(mvRequests[i]);
+          }
+        }
+      }
+      if (queueRequests.empty()) {
+        MY_LOGE("%s no valid frame can be queued to MFNR core", kCoupledCoreTag);
+        mvRequests.clear();
+        removeShotInfo(processUniqueKey, sensorId);
+        if (mMonitor) {
+          mMonitor->stop();
+        }
+        return false;
+      }
+
+      pShotInfo->setRealBlendNum(static_cast<int>(queueRequests.size()));
+      MY_LOGI("%s execute MFNR with coupled-selected frames: selected=%zu total=%zu",
+              kCoupledCoreTag, queueRequests.size(), mvRequests.size());
+      if (mMonitor) {
+        mMonitor->start();
+      }
+      pShotInfo->execute();
+
+      for (size_t i = 0; i < queueRequests.size(); ++i) {
+        const bool ok = queueRequestToMfnrCore(
+            queueRequests[i], pShotInfo, static_cast<MINT32>(i));
+#if (SUPPORT_YUV_BSS == 0)
+        const int sourceReqIdx = static_cast<int>(queueRequests[i]->mRequestBSSIndex);
+#else
+        const int sourceReqIdx = static_cast<int>(queueRequests[i]->mRequestIndex);
+#endif
+        MY_LOGI("%s queue selected frame: queueIndex=%zu sourceRequestIndex=%d ok=%d",
+                kCoupledCoreTag, i, sourceReqIdx, ok ? 1 : 0);
+      }
+
+      pShotInfo->waitExecution();
+      if (mBufferManager)
+        mBufferManager->finish();
+      for (size_t idx = 0; idx < mvRequests.size(); idx++) {
+        auto req = mvRequests[idx];
+        if (req == nullptr) {
+          MY_LOGE("req in mvRequests is nullptr!!");
+          continue;
+        }
+        MY_LOGD("callback request(%d/%d) %p",
+#if (SUPPORT_YUV_BSS == 0)
+                req->mRequestBSSIndex, req->mRequestBSSCount,
+#else
+                req->mRequestIndex, req->mRequestCount,
+#endif
+                pCallback.get());
+        if (pCallback != nullptr) {
+          pCallback->onCompleted(req, true);
+        }
+      }
+      mvRequests.clear();
+      removeShotInfo(processUniqueKey, sensorId);
+      if (mMonitor)
+        mMonitor->stop();
+#ifdef __DEBUG
+      dumpShotInfo();
+#endif
+    }
+
+    return true;
+  }
+
+  virtual void abort(vector<RequestPtr>& pRequests) {
+    FUNCTION_SCOPE;
+
+#if (SUPPORT_YUV_BSS == 0)
+    MY_LOGD("not support abort() for RAW BSS");
+#else
+    std::lock_guard<decltype(mProcessMx)> lk(mProcessMx);
+
+    bool bAbort = false;
+    IMetadata* pHalMeta;
+    MINT32 processUniqueKey = 0;
+    shared_ptr<MFNRShotInfo> pShotInfo;
+
+    for (auto req : pRequests) {
+      bAbort = false;
+      pHalMeta = req->mIMetadataHal->acquire();
+      if (!IMetadata::getEntry<MINT32>(
+              pHalMeta, MTK_FEATURE_MULTIFRAME_UNIQUE_KEY, processUniqueKey)) {
+        MY_LOGW("cannot get unique about MFNR capture");
+      }
+      pShotInfo = getShotInfo(processUniqueKey, sensorId);
+
+      /* if MFNR plugin receives abort, it will cancel mfll immediately */
+      if (pShotInfo != nullptr) {
+        if (!pShotInfo->getDoCancelStatus()) {
+          const auto exeStatus = pShotInfo->getExecutionStatus();
+          pShotInfo->doCancel();
+          if (exeStatus != MFNRShotInfo::ES_NOT_STARTED_YET) {
+            pShotInfo->waitExecution();  // wait mfll done
+          } else {
+            MY_LOGW("%s abort skip waitExecution: MFNR execution not started yet",
+                    kCoupledCoreTag);
+          }
+          pShotInfo->setDoCancelStatus(true);
+        }
+      } else {
+        MY_LOGW("pShotInfo is null");
+      }
+
+      if (m_callbackprt != nullptr) {
+        MY_LOGD("m_callbackprt is %p", m_callbackprt.get());
+        /*MFNR plugin callback request to MultiFrameNode */
+        for (vector<RequestPtr>::iterator it = mvRequests.begin();
+             it != mvRequests.end(); it++) {
+          if ((*it) == req) {
+            mvRequests.erase(it);
+            m_callbackprt->onAborted(req);
+            bAbort = true;
+            break;
+          }
+        }
+      } else {
+        MY_LOGW("callbackptr is null");
+      }
+
+      if (!bAbort) {
+        MY_LOGW("Desire abort request[%d] is not found", req->mRequestIndex);
+      }
+
+      if (mvRequests.empty()) {
+        removeShotInfo(processUniqueKey, sensorId);
+        MY_LOGD("abort() cleans all the requests");
+      } else {
+        MY_LOGW("abort() does not clean all the requests");
+      }
+    }
+#endif
+  }
+
+  virtual void uninit() {
+    FUNCTION_SCOPE;
+
+    if (mMonitor)
+      mMonitor->stop();
+  }
+
+  virtual ~MFNRProviderImpl() {
+    FUNCTION_SCOPE;
+    removeAllShotInfo();
+    mCapability = nullptr;
+    mMonitor = nullptr;
+    mBufferManager = nullptr;
+    mNdd = nullptr;
+    mOdt = nullptr;
+#ifdef __DEBUG
+    dumpShotInfo();
+#endif
+  }
+
+ private:
+  MINT32 getUniqueKey(int sensorId) {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+    return mUniqueKey[sensorId];
+  }
+
+  void setUniqueKey(MINT32 key, int sensorId) {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+    mUniqueKey[sensorId] = key;
+  }
+
+  void createShotInfo(IspHidlStage HidlStage,
+                      MINT32 sensorId,
+                      IMetadata* appMetaIn) {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+
+    MINT32 unique_key = mUniqueKey[sensorId];
+    if (HidlStage != IspHidlStage::ISP_HIDL_STAGE_PROCESS_FRAME_IN_ISP_HIDL ||
+        mShots[sensorId][unique_key] == nullptr) {
+      mShots[sensorId][unique_key] = make_shared<MFNRShotInfo>(
+          unique_key, sensorId, mMfbMode, mRealIso, mShutterTime,
+          mFlashOn, appMetaIn);
+      MY_LOGD("Create ShotInfos[%d]: %d", sensorId, unique_key);
+    } else {
+      MY_LOGD("use existed ShotInfos[%d]: %d", sensorId, unique_key);
+    }
+  }
+
+  void removeShotInfo(MINT32 key, int sensorId) {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+    if (mShots[sensorId].count(key)) {
+      mShots[sensorId][key] = nullptr;
+      mShots[sensorId].erase(key);
+      MY_LOGD("Remove ShotInfos[%d]: %d", sensorId, key);
+    }
+  }
+
+  void removeAllShotInfo() {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+    for (auto iter = mShots.begin(); iter != mShots.end(); ++iter) {
+      for (auto it = iter->second.begin(); it != iter->second.end(); ++it) {
+        it->second = nullptr;
+        MY_LOGD("Remvoe ShotInfos[%d]: %d", iter->first, it->first);
+      }
+    }
+    mShots.clear();
+  }
+
+  shared_ptr<MFNRShotInfo> getShotInfo(MINT32 key, int sensorId) {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+    return mShots[sensorId][key];
+  }
+
+  void dumpShotInfo() {
+    FUNCTION_SCOPE;
+
+    std::lock_guard<decltype(mShotInfoMx)> lk(mShotInfoMx);
+
+    for (auto iter = mShots.begin(); iter != mShots.end(); ++iter) {
+      std::string usage;
+      for (auto it = iter->second.begin(); it != iter->second.end(); ++it)
+        usage += " " + std::to_string(it->first);
+
+      MY_LOGD("All ShotInfos[%u]:%s", iter->first, usage.c_str());
+    }
+  }
+
+  void updatePerFrameMetadata(const MFNRShotInfo* pShotInfo,
+                              IMetadata* pAppMeta,
+                              IMetadata* pHalMeta,
+                              bool bLastFrame) {
+    FUNCTION_SCOPE;
+
+    ASSERT(pShotInfo, "updatePerFrameMetadata::pShotInfo is null.");
+    ASSERT(pAppMeta, "updatePerFrameMetadata::pAppMeta is null.");
+    ASSERT(pHalMeta, "updatePerFrameMetadata::pHalMeta is null.");
+
+    // update_app_setting(pAppMeta, pShotInfo);
+    {
+      // pause AF for (N - 1) frames and resume for the last frame
+      IMetadata::setEntry<MUINT8>(pHalMeta, MTK_FOCUS_PAUSE,
+                                  bLastFrame ? 0 : 1);
+      IMetadata::setEntry<MUINT8>(pHalMeta, MTK_HAL_REQUEST_REQUIRE_EXIF, 1);
+      IMetadata::setEntry<MUINT8>(pHalMeta, MTK_HAL_REQUEST_DUMP_EXIF, 1);
+
+      // need pure raw for MFNR flow
+      IMetadata::setEntry<MINT32>(pHalMeta, MTK_ISPHAL_IMGO_TYPE, 1);
+    }
+
+    // AE Flare Enable, due to MTK_CONTROL_AE_MODE_OFF will disable AE_Flare
+    // MFNR must set MTK_3A_FLARE_IN_MANUAL_CTRL_ENABLE to enable AE_Flare
+    // TODO(MTK): hal3a need to implement this command for each platform.
+    {
+      IMetadata::setEntry<MBOOL>(pHalMeta, MTK_3A_FLARE_IN_MANUAL_CTRL_ENABLE,
+                                 MTRUE);
+    }
+  }
+
+  MfllMode updateMfbMode(IMetadata* pAppMeta, MBOOL isZSDMode) {
+    IMetadata::IEntry const eIspMFNR =
+        pAppMeta->entryFor(MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING);
+    IMetadata::IEntry const eMfb =
+        pAppMeta->entryFor(MTK_MFNR_FEATURE_MFB_MODE);
+    IMetadata::IEntry const eAis =
+        pAppMeta->entryFor(MTK_MFNR_FEATURE_AIS_MODE);
+    IMetadata::IEntry const eSceneMode =
+        pAppMeta->entryFor(MTK_CONTROL_SCENE_MODE);
+
+    int mfbMode = [&]() {
+      if (!eIspMFNR.isEmpty() &&
+          eIspMFNR.itemAt(0, Type2Type<MINT32>()) !=
+              MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING_MFNR) {
+        MY_LOGD(
+            "HINT_FOR_ISP_TUNING has value but is NOT MFNR, set mfllMode = "
+            "MfllMode_Off");
+        return MTK_MFB_MODE_OFF;
+
+        // If MTK specific parameter AIS on or MFB mode is AIS, set to AIS mode
+        // (2)
+      } else if ((!eMfb.isEmpty() && eMfb.itemAt(0, Type2Type<MINT32>()) ==
+                                         MTK_MFNR_FEATURE_MFB_AIS) ||
+                 (!eAis.isEmpty() && eAis.itemAt(0, Type2Type<MINT32>()) ==
+                                         MTK_MFNR_FEATURE_AIS_ON)) {
+        return MTK_MFB_MODE_MFLL;
+
+        // Scene mode is Night or MFB mode is MFLL, set to MFLL mode (1)
+      } else if ((!eMfb.isEmpty() && eMfb.itemAt(0, Type2Type<MINT32>()) ==
+                                         MTK_MFNR_FEATURE_MFB_MFLL) ||
+                 (!eSceneMode.isEmpty() &&
+                  eSceneMode.itemAt(0, Type2Type<MUINT8>()) ==
+                      MTK_CONTROL_SCENE_MODE_NIGHT)) {
+        return MTK_MFB_MODE_MFLL;
+
+      } else if ((!eMfb.isEmpty() && eMfb.itemAt(0, Type2Type<MINT32>()) ==
+                                         MTK_MFNR_FEATURE_MFB_AUTO)) {
+        MY_LOGD("in MTK_MFNR_FEATURE_MFB_AUTO");
+#ifdef CUST_MFLL_AUTO_MODE
+        static_assert(((CUST_MFLL_AUTO_MODE >= MTK_MFB_MODE_OFF) &&
+                       (CUST_MFLL_AUTO_MODE < MTK_MFB_MODE_NUM)),
+                      "CUST_MFLL_AUTO_MODE is invalid in "
+                      "custom/feature/mfnr/camera_custom_mfll.h");
+
+        MY_LOGD("CUST_MFLL_AUTO_MODE:%d", CUST_MFLL_AUTO_MODE);
+        return static_cast<mtk_platform_metadata_enum_mfb_mode>(
+            CUST_MFLL_AUTO_MODE);
+#else
+#error \
+    "CUST_MFLL_AUTO_MODE is no defined in " \
+    "custom/feature/mfnr/camera_custom_mfll.h"
+#endif
+      } else if (!eIspMFNR.isEmpty() &&
+                 eIspMFNR.itemAt(0, Type2Type<MINT32>()) ==
+                     MTK_CONTROL_CAPTURE_HINT_FOR_ISP_TUNING_MFNR) {
+        MY_LOGD("return MTK_MFB_MODE_MFLL for isp tuning hint");
+        return MTK_MFB_MODE_MFLL;
+
+        // Otherwise, set MFB off (0)
+      } else {
+        if (!eIspMFNR.isEmpty())
+          MY_LOGD("eIspMFNRis not empty, value:%d",
+                  eIspMFNR.itemAt(0, Type2Type<MINT32>()));
+        MY_LOGD("MTK_MFB_MODE_OFF");
+        return MTK_MFB_MODE_OFF;
+      }
+    }();
+
+    MY_LOGD("mfbMode value:%d", mfbMode);
+
+    int bForceMfb = MfllProperty::isForceMfll();
+    if (MFLL_UNLIKELY(bForceMfb == 0)) {
+      MY_LOGD("Force disable MFNR");
+      mfbMode = MTK_MFB_MODE_OFF;
+    } else if (MFLL_UNLIKELY(bForceMfb > 0)) {
+      if (MFLL_UNLIKELY(isLongExposure(pAppMeta))) {
+        MY_LOGD("long exposure capture, do NOT force on MFNR");
+      } else {
+        MY_LOGD("Force MFNR (bForceMfb:%d)", bForceMfb);
+        mfbMode = bForceMfb;
+      }
+    }
+
+    MfllMode mfllMode = MfllMode_NormalMfll;
+
+    // 0: Not specific, 1: MFNR, 2: AIS
+    switch (mfbMode) {
+      case MTK_MFB_MODE_MFLL:
+        mfllMode =
+            (MFLL_LIKELY(isZSDMode) ? MfllMode_ZsdMfll : MfllMode_NormalMfll);
+        break;
+      case MTK_MFB_MODE_AIS:
+        mfllMode =
+            MfllMode_NormalAis;  // (MFLL_LIKELY(isZSDMode) ?
+                                 // MfllMode_ZsdAis : MfllMode_NormalAis);
+        break;
+      case MTK_MFB_MODE_OFF:
+        mfllMode = MfllMode_Off;
+        break;
+      default:
+        mfllMode =
+            (MFLL_LIKELY(isZSDMode) ? MfllMode_ZsdMfll : MfllMode_NormalMfll);
+        break;
+    }
+
+    MY_LOGD("MfllMode(0x%X), mfbMode(%d), isZsd(%d)", mfllMode, mfbMode,
+            isZSDMode);
+
+    return mfllMode;
+  }
+
+  bool isLongExposure(IMetadata* pAppMeta) {
+    MUINT8 aemode = UINT8_MAX;
+    MINT64 expTime = 0;
+    IMetadata::getEntry<MUINT8>(pAppMeta, MTK_CONTROL_AE_MODE, aemode);
+    IMetadata::getEntry<MINT64>(pAppMeta, MTK_SENSOR_EXPOSURE_TIME, expTime);
+
+    if (aemode != UINT8_MAX && expTime >= 1000000000) {
+      MY_LOGI("It's long exposure capture! MTK_CONTROL_AE_MODE(%d), "
+              "MTK_SENSOR_EXPOSURE_TIME(%" PRIu64 ")", aemode, expTime);
+      return true;
+    }
+    return false;
+  }
+
+  void getEisCrop(RequestPtr& pRequest, MRect& crop) {
+    auto eisCache = NSCam::Feature::EISCache::getInstance();
+    if (eisCache == nullptr) {
+      MY_LOGW("eisCache is nullptr, skip get Eis Crop");
+      return;
+    }
+
+    NSCam::Feature::EISCache::TGCropInfo tgCropInfo{};
+    MINT64 zslSelectFrame = -1;
+    IMetadata::getEntry<MINT64>(pRequest->mIMetadataApp->acquire(),
+                                MTK_FEATURE_ZSL_SELECTED_FRAME,
+                                zslSelectFrame);
+    bool isGetTGCrop = false;
+    if (zslSelectFrame != -1) {
+      MY_LOGD("try to get tg crop of zslSelectFrame(%ld) from EIS cache",
+          zslSelectFrame);
+      isGetTGCrop = eisCache->getTGCrop(zslSelectFrame, tgCropInfo);
+    } else {
+      MY_LOGD("try to get the latest tg crop from EIS cache");
+      isGetTGCrop = eisCache->getLatestTGCrop(tgCropInfo);
+    }
+
+    if (!isGetTGCrop) {
+      MY_LOGW("cannot get TG crop from EIS cache");
+      return;
+    }
+
+    if (tgCropInfo.camId != pRequest->mSensorId) {
+      MY_LOGD("Req Sensor ID (%d) is different from EIS cache(%d)",
+        pRequest->mSensorId, tgCropInfo.camId);
+      return;
+    }
+    MRect eiscrop = tgCropInfo.tgCrop.toMRect();
+    if (eiscrop.s.w == 0 || eiscrop.s.h == 0) {
+      MY_LOGW("eisCropRegion:(%d,%d)(%dx%d) is invalid, use origin crop",
+        eiscrop.p.x, eiscrop.p.y, eiscrop.s.w, eiscrop.s.h);
+      return;
+    }
+
+    float ori_ratio = static_cast<float>(crop.s.w) / crop.s.h;
+    float eis_ratio = static_cast<float>(eiscrop.s.w) / eiscrop.s.h;
+    if (std::abs(ori_ratio - eis_ratio) > 0.05f) {
+      MY_LOGW("ratio diff of eisCropRegion:(%d,%d)(%dx%d) and "
+              "origin crop:(%d,%d)(%dx%d) too big, use origin crop",
+              eiscrop.p.x, eiscrop.p.y, eiscrop.s.w, eiscrop.s.h,
+              crop.p.x, crop.p.y, crop.s.w, crop.s.h);
+      return;
+    }
+
+    crop = eiscrop;
+
+    auto div_round = [](MINT32 const numerator, MINT32 const denominator)
+    -> MINT32 {
+      return ((numerator < 0) ^ (denominator < 0)) ?
+          ((numerator - denominator/2)/denominator) :
+          ((numerator + denominator/2)/denominator);
+    };
+
+    auto refineSize = [&](MSize const& srcSize,
+                          MSize const& dstSize,
+                          MRect const& srcCropRegion,
+                          MRect& srcCrop) -> MVOID {
+      srcCrop = MRect(srcCropRegion.p, srcCropRegion.s);
+      // correct the boundary
+      if (srcCrop.p.x < 0)
+        srcCrop.p.x = 0;
+      if (srcCrop.p.y < 0)
+        srcCrop.p.y = 0;
+      if (srcCrop.p.x + srcCrop.s.w > srcSize.w)
+        srcCrop.s.w = srcSize.w - srcCrop.p.x;
+      if (srcCrop.p.y + srcCrop.s.h > srcSize.h)
+        srcCrop.s.h = srcSize.h - srcCrop.p.y;
+
+      // pillarbox
+      MINT32 tmp;
+      if (srcCrop.s.w * dstSize.h > srcCrop.s.h * dstSize.w) {
+        tmp = srcCrop.s.w;
+        srcCrop.s.w = div_round(srcCrop.s.h * dstSize.w, dstSize.h);
+        srcCrop.p.x += ((tmp - srcCrop.s.w) >> 1);
+      } else {  // letterbox
+        tmp = srcCrop.s.h;
+        srcCrop.s.h = div_round(srcCrop.s.w * dstSize.h, dstSize.w);
+        srcCrop.p.y += ((tmp - srcCrop.s.h) >> 1);
+      }
+
+      srcCrop.s.w &= ~(0x1);
+      srcCrop.s.h &= ~(0x1);
+
+      MY_LOGD(
+          "srcSize:(%dx%d) dstSize:(%dx%d) eisCropRegion:(%d,%d)(%dx%d) "
+          "final Crop:(%d,%d)(%dx%d)",
+          srcSize.w, srcSize.h, dstSize.w, dstSize.h, srcCropRegion.p.x,
+          srcCropRegion.p.y, srcCropRegion.s.w, srcCropRegion.s.h, srcCrop.p.x,
+          srcCrop.p.y, srcCrop.s.w, srcCrop.s.h);
+    };
+
+    MSize dstSize = pRequest->mOBufferFull->acquire()->getImgSize();
+    if (pRequest->mOBufferFull->getImageTransform() & NSCam::eTransform_ROT_90)
+      std::swap(dstSize.w, dstSize.h);
+    refineSize(pRequest->mIBufferFull->acquire()->getImgSize(),
+               dstSize,
+               eiscrop,
+               crop);
+    return;
+  }
+
+  void ndd_odt_crop(RequestPtr& pRequest, MRect& crop) {
+    MY_LOGD("+");
+    mOdt = NSCam::TuningUtils::IOdtUtils::getInstance(pRequest->mSensorId);
+    if (mOdt && mOdt->is_enable()) {
+      NSCam::TuningUtils::mtk_tuning_cfg_info info;
+      info = mOdt->get_cfg_info(NSCam::TuningUtils::eModule::kSWDATA,
+                                  NSIspTuning::EStage_T::EStage_Default);
+      if (info.error == NSCam::TuningUtils::kOK) {
+        // read file with info.file_path
+        MY_LOGD("Load kSWDATA size:%zu, from (%s)",
+          sizeof(MRect), info.file_path.c_str());
+        if (!readFromBinary(info.file_path.c_str(),
+                            reinterpret_cast<char*>(&crop),
+                            sizeof(MRect))) {
+          MY_LOGW("Fail to load kSWDATA from (%s)", info.file_path.c_str());
+        } else {
+          MY_LOGD("[ODT] image crop region (%d, %d, %d x %d)",
+              crop.p.x, crop.p.y, crop.s.w, crop.s.h);
+        }
+      } else {
+        MY_LOGE("Odtutils get kSWDATA info failed");
+      }
+    }
+
+    // NDD2.0
+    if (mNdd && mNdd->is_enable_ndd()) {
+      NSCam::TuningUtils::NddData data;
+      NSCam::TuningUtils::eCategory category;
+      mNdd->query_ndd_info(
+          *(pRequest->mIMetadataHal->acquire()), category, data);
+      data.stage = NSIspTuning::EStage_T::EStage_Default;
+      data.sensorId =
+          static_cast<NSCam::TuningUtils::eSensorId>(pRequest->mSensorId);
+      NSCam::TuningUtils::eModule port = NSCam::TuningUtils::eModule::kSWDATA;
+      NDD_DUMP(NSCam::TuningUtils::eCategory::kCAPTURE, port, data,
+              reinterpret_cast<void*>(&crop), sizeof(MRect));
+    }
+  }
+
+  MBOOL readFromBinary(const char* filepath,
+                       char* buf,
+                       size_t size) {
+    std::ifstream ifs(filepath, std::ofstream::binary);
+    if (!ifs.is_open()) {
+      MY_LOGW("%s: open file(%s) fail", __FUNCTION__, filepath);
+      return MFALSE;
+    }
+    // get length of file:
+    ifs.seekg(0, ifs.end);
+    int length = ifs.tellg();
+    ifs.seekg(0, ifs.beg);
+
+    if (length != size) {
+      MY_LOGE("(%s) file size(%d) != input Size(%zu)", filepath, length, size);
+      return MFALSE;
+    }
+    ifs.read(buf, size);
+    ifs.close();
+    return MTRUE;
+  }
+
+  bool queueRequestToMfnrCore(const RequestPtr& request,
+                              const shared_ptr<MFNRShotInfo>& pShotInfo,
+                              MINT32 queueIndex) {
+    if (request == nullptr || pShotInfo == nullptr) {
+      MY_LOGW("%s queue frame failed: request(%p) shotInfo(%p) queueIndex=%d",
+              kCoupledCoreTag, request.get(), pShotInfo.get(), queueIndex);
+      return false;
+    }
+
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_yuv_full =
+        IMfllImageBuffer::createInstance("MFNRP-FullYuv-CoupledQueue");
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_yuv_quarter =
+        IMfllImageBuffer::createInstance("MFNRP-QuarterYuv-CoupledQueue");
+    shared_ptr<IMfllImageBuffer> mfllImgBuf_tncso =
+        IMfllImageBuffer::createInstance("MFNRP-Tncso-CoupledQueue");
+    if (!mfllImgBuf_yuv_full || !mfllImgBuf_yuv_quarter || !mfllImgBuf_tncso) {
+      MY_LOGW("%s queue frame failed: create IMfllImageBuffer instance fail",
+              kCoupledCoreTag);
+      return false;
+    }
+
+    if (request->mIBufferFull != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = request->mIBufferFull->acquire();
+      if (pImgBuffer != nullptr) {
+        mfllImgBuf_yuv_full->setImageBuffer(pImgBuffer);
+        mfllImgBuf_yuv_full->setAligned(mYuvAlign.w, mYuvAlign.h);
+      }
+    }
+    if (request->mIBufferSpecified != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = request->mIBufferSpecified->acquire();
+      if (pImgBuffer != nullptr) {
+        mfllImgBuf_yuv_quarter->setImageBuffer(pImgBuffer);
+        mfllImgBuf_yuv_quarter->setAligned(mQYuvAlign.w, mQYuvAlign.h);
+      }
+    }
+    if (request->mIBufferTNCS != nullptr) {
+      mcam::IImageBuffer* pImgBuffer = request->mIBufferTNCS->acquire();
+      if (pImgBuffer != nullptr) {
+        mfllImgBuf_tncso->setImageBuffer(pImgBuffer);
+      }
+    }
+
+    IMetadata* pAppMeta =
+        request->mIMetadataApp ? request->mIMetadataApp->acquire() : nullptr;
+    IMetadata* pHalMeta =
+        request->mIMetadataHal ? request->mIMetadataHal->acquire() : nullptr;
+    IMetadata* pHalMetaDynamic = request->mIMetadataDynamic
+                                     ? request->mIMetadataDynamic->acquire()
+                                     : nullptr;
+
+    MfllMotionVector mv;
+    pShotInfo->addDataToMfnrCore(mfllImgBuf_yuv_full, mfllImgBuf_yuv_quarter,
+                                 mfllImgBuf_tncso, mv, pAppMeta, pHalMeta,
+                                 pHalMetaDynamic, queueIndex);
+    return true;
+  }
+
+#if MFNR_COUPLED_ALGO_AVAILABLE
+  struct CoupledDecodeConfig {
+    MINT32 dumpPlatformRaw = 0;
+    MINT32 dumpPlatformRawMaxFrames = 1;     // 0:unlimited, >0:limit dumps per process
+    MINT32 dumpPlatformRawFrameStride = 1;   // >=1
+    MINT32 raw10LayoutProperty = -1;  // -1:auto, 0:mipi, 1:mtk
+    MINT32 unpackThreads = 0;         // 0:auto, >0:force threads
+    MINT32 unpackVerify = 0;          // 0:off, >0:on
+    MINT32 unpackVerifyRows = 3;      // sample rows for verify
+    std::string dumpPlatformRawDir = "/data/vendor/camera_dump/mfnralgo/platform_input";
+  };
+
+  bool convertRequestToCoupledFrame(const RequestPtr& request,
+                                    Coupled::FrameInput* frameInput,
+                                    const CoupledDecodeConfig& decodeConfig) {
+    if (request == nullptr || frameInput == nullptr) {
+      MY_LOGW("%s convert frame failed: null input", kCoupledCoreTag);
+      return false;
+    }
+    if (request->mIBufferFull == nullptr) {
+      MY_LOGW("%s convert frame failed: mIBufferFull is null", kCoupledCoreTag);
+      return false;
+    }
+
+    mcam::IImageBuffer* pImgBuffer = request->mIBufferFull->acquire();
+    if (pImgBuffer == nullptr) {
+      MY_LOGW("%s convert frame failed: IImageBuffer acquire null",
+              kCoupledCoreTag);
+      return false;
+    }
+
+    const MSize size = pImgBuffer->getImgSize();
+    const int width = size.w;
+    const int height = size.h;
+    const int imgFormat = pImgBuffer->getImgFormat();
+    const int strideBytes = static_cast<int>(pImgBuffer->getBufStridesInBytes(0));
+    const uintptr_t va = static_cast<uintptr_t>(pImgBuffer->getBufVA(0));
+    if (width <= 0 || height <= 0 || strideBytes <= 0 || va == 0U) {
+      MY_LOGW("%s convert frame failed: invalid image info w=%d h=%d stride=%d va=%p",
+              kCoupledCoreTag, width, height, strideBytes, (void*)va);
+      return false;
+    }
+
+    // Reduce per-frame memory churn: write directly into pre-sized storage.
+    frameInput->raw.width = width;
+    frameInput->raw.height = height;
+    frameInput->raw.stride = width;
+    frameInput->raw.pixels.resize(static_cast<size_t>(width) *
+                                  static_cast<size_t>(height));
+    const uint8_t* srcBase = reinterpret_cast<const uint8_t*>(va);
+    const auto ensureDirectoryExists = [](const std::string& dir) -> bool {
+      if (dir.empty()) {
+        return false;
+      }
+
+      std::string current;
+      size_t index = 0;
+      if (dir[0] == '/') {
+        current = "/";
+        index = 1;
+      }
+
+      while (index <= dir.size()) {
+        const size_t slash = dir.find('/', index);
+        const std::string part =
+            (slash == std::string::npos) ? dir.substr(index)
+                                         : dir.substr(index, slash - index);
+        if (!part.empty()) {
+          if (!current.empty() && current[current.size() - 1] != '/') {
+            current += "/";
+          }
+          current += part;
+          if (::mkdir(current.c_str(), 0755) != 0 && errno != EEXIST) {
+            return false;
+          }
+        }
+        if (slash == std::string::npos) {
+          break;
+        }
+        index = slash + 1;
+      }
+      return true;
+    };
+    const auto dumpPlatformInputRawIfNeeded = [&](const uint8_t* data,
+                                                  int dataStrideBytes,
+                                                  int dataHeight) {
+      if (decodeConfig.dumpPlatformRaw <= 0 || data == nullptr ||
+          dataStrideBytes <= 0 ||
+          dataHeight <= 0) {
+        return;
+      }
+
+      static std::atomic<int> sDumpDirStatus(0);  // 0:unknown,1:ok,-1:fail
+      int dirStatus = sDumpDirStatus.load(std::memory_order_acquire);
+      if (dirStatus == 0) {
+        const bool ok = ensureDirectoryExists(decodeConfig.dumpPlatformRawDir);
+        sDumpDirStatus.store(ok ? 1 : -1, std::memory_order_release);
+        dirStatus = ok ? 1 : -1;
+      }
+      if (dirStatus < 0) {
+        MY_LOGW("%s dump platform raw skip: create dir fail (%s)",
+                kCoupledCoreTag, decodeConfig.dumpPlatformRawDir.c_str());
+        return;
+      }
+
+      MINT64 timestampNs = 0;
+      MINT32 frameNum = -1;
+      IMetadata* pHalMetaDynamic = request->mIMetadataDynamic
+                                       ? request->mIMetadataDynamic->acquire()
+                                       : nullptr;
+      IMetadata* pHalMeta =
+          request->mIMetadataHal ? request->mIMetadataHal->acquire() : nullptr;
+      if (pHalMetaDynamic != nullptr) {
+        IMetadata::getEntry<MINT64>(pHalMetaDynamic, MTK_SENSOR_TIMESTAMP,
+                                    timestampNs);
+      }
+      if (pHalMeta != nullptr) {
+        IMetadata::getEntry<MINT32>(pHalMeta, MTK_PIPELINE_FRAME_NUMBER,
+                                    frameNum);
+      }
+
+      static std::atomic<uint64_t> sDumpSeq(0);
+      static std::atomic<int> sDumpedCount(0);
+      const uint64_t dumpSeq = sDumpSeq.fetch_add(1, std::memory_order_relaxed) + 1;
+      const uint64_t dumpIndex = dumpSeq - 1U;
+      const int dumpStride = std::max(1, decodeConfig.dumpPlatformRawFrameStride);
+      if ((dumpIndex % static_cast<uint64_t>(dumpStride)) != 0U) {
+        return;
+      }
+      if (decodeConfig.dumpPlatformRawMaxFrames > 0) {
+        const int dumped = sDumpedCount.fetch_add(1, std::memory_order_relaxed);
+        if (dumped >= decodeConfig.dumpPlatformRawMaxFrames) {
+          return;
+        }
+      }
+      std::ostringstream oss;
+      oss << decodeConfig.dumpPlatformRawDir << "/platform_in_seq" << dumpSeq << "_t"
+          << static_cast<long long>(timestampNs) << "_f" << frameNum << "_fmt0x"
+          << std::hex << imgFormat << std::dec << "_w" << width << "_h"
+          << height << "_stride" << dataStrideBytes << ".raw";
+      const std::string path = oss.str();
+
+      const size_t dumpBytes =
+          static_cast<size_t>(dataStrideBytes) * static_cast<size_t>(dataHeight);
+      std::ofstream ofs(path, std::ios::binary);
+      if (!ofs.is_open()) {
+        MY_LOGW("%s dump platform raw skip: open fail path=%s",
+                kCoupledCoreTag, path.c_str());
+        return;
+      }
+      ofs.write(reinterpret_cast<const char*>(data),
+                static_cast<std::streamsize>(dumpBytes));
+      if (!ofs.good()) {
+        MY_LOGW("%s dump platform raw failed: path=%s bytes=%zu",
+                kCoupledCoreTag, path.c_str(), dumpBytes);
+        return;
+      }
+      MY_LOGI("%s dump platform raw: path=%s bytes=%zu fmt=0x%x w=%d h=%d stride=%d seq=%llu",
+              kCoupledCoreTag, path.c_str(), dumpBytes, imgFormat, width,
+              height, dataStrideBytes,
+              static_cast<unsigned long long>(dumpSeq));
+    };
+    dumpPlatformInputRawIfNeeded(srcBase, strideBytes, height);
+    const auto unpackRaw10MipiRow = [](const uint8_t* srcRow, int srcBytes,
+                                       uint16_t* dstRow, int pixelCount) -> bool {
+      const int groups = pixelCount / 4;
+      const int remain = pixelCount % 4;
+      const int requiredBytes = groups * 5 + (remain > 0 ? (remain + 1) : 0);
+      if (srcBytes < requiredBytes) {
+        return false;
+      }
+
+      int srcIndex = 0;
+      int dstIndex = 0;
+      int g = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+      const int simdGroups = groups & ~7;
+      const uint16x8_t kMask03 = vdupq_n_u16(0x03);
+      for (; g < simdGroups; g += 8) {
+        uint8_t b0Arr[8];
+        uint8_t b1Arr[8];
+        uint8_t b2Arr[8];
+        uint8_t b3Arr[8];
+        uint8_t b4Arr[8];
+        for (int i = 0; i < 8; ++i) {
+          const int s = srcIndex + i * 5;
+          b0Arr[i] = srcRow[s + 0];
+          b1Arr[i] = srcRow[s + 1];
+          b2Arr[i] = srcRow[s + 2];
+          b3Arr[i] = srcRow[s + 3];
+          b4Arr[i] = srcRow[s + 4];
+        }
+
+        const uint16x8_t b0 = vmovl_u8(vld1_u8(b0Arr));
+        const uint16x8_t b1 = vmovl_u8(vld1_u8(b1Arr));
+        const uint16x8_t b2 = vmovl_u8(vld1_u8(b2Arr));
+        const uint16x8_t b3 = vmovl_u8(vld1_u8(b3Arr));
+        const uint16x8_t b4 = vmovl_u8(vld1_u8(b4Arr));
+
+        uint16x8x4_t out;
+        out.val[0] = vorrq_u16(vshlq_n_u16(b0, 2), vandq_u16(b4, kMask03));
+        out.val[1] = vorrq_u16(vshlq_n_u16(b1, 2),
+                               vandq_u16(vshrq_n_u16(b4, 2), kMask03));
+        out.val[2] = vorrq_u16(vshlq_n_u16(b2, 2),
+                               vandq_u16(vshrq_n_u16(b4, 4), kMask03));
+        out.val[3] = vorrq_u16(vshlq_n_u16(b3, 2),
+                               vandq_u16(vshrq_n_u16(b4, 6), kMask03));
+        vst4q_u16(dstRow + dstIndex, out);
+        srcIndex += 40;
+        dstIndex += 32;
+      }
+#endif
+      for (; g < groups; ++g) {
+        const uint8_t b0 = srcRow[srcIndex + 0];
+        const uint8_t b1 = srcRow[srcIndex + 1];
+        const uint8_t b2 = srcRow[srcIndex + 2];
+        const uint8_t b3 = srcRow[srcIndex + 3];
+        const uint8_t b4 = srcRow[srcIndex + 4];
+        dstRow[dstIndex + 0] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b0) << 2) | (b4 & 0x03));
+        dstRow[dstIndex + 1] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b1) << 2) | ((b4 >> 2) & 0x03));
+        dstRow[dstIndex + 2] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b2) << 2) | ((b4 >> 4) & 0x03));
+        dstRow[dstIndex + 3] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b3) << 2) | ((b4 >> 6) & 0x03));
+        srcIndex += 5;
+        dstIndex += 4;
+      }
+      if (remain > 0) {
+        const uint8_t lsb = srcRow[srcIndex + remain];
+        for (int i = 0; i < remain; ++i) {
+          dstRow[dstIndex + i] = static_cast<uint16_t>(
+              (static_cast<uint16_t>(srcRow[srcIndex + i]) << 2) |
+              ((lsb >> (2 * i)) & 0x03));
+        }
+      }
+      return true;
+    };
+    const auto unpackRaw10MtkRow = [](const uint8_t* srcRow, int srcBytes,
+                                      uint16_t* dstRow, int pixelCount) -> bool {
+      const int groups = pixelCount / 4;
+      const int remain = pixelCount % 4;
+      const int requiredBytes = groups * 5 + (remain > 0 ? (remain + 1) : 0);
+      if (srcBytes < requiredBytes) {
+        return false;
+      }
+
+      int srcIndex = 0;
+      int dstIndex = 0;
+      int g = 0;
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+      const int simdGroups = groups & ~7;
+      const uint16x8_t kMask03 = vdupq_n_u16(0x03);
+      const uint16x8_t kMask0F = vdupq_n_u16(0x0F);
+      const uint16x8_t kMask3F = vdupq_n_u16(0x3F);
+      const uint16x8_t kMaskFC = vdupq_n_u16(0xFC);
+      const uint16x8_t kMaskF0 = vdupq_n_u16(0xF0);
+      const uint16x8_t kMaskC0 = vdupq_n_u16(0xC0);
+      for (; g < simdGroups; g += 8) {
+        uint8_t b1Arr[8];
+        uint8_t b2Arr[8];
+        uint8_t b3Arr[8];
+        uint8_t b4Arr[8];
+        uint8_t b5Arr[8];
+        for (int i = 0; i < 8; ++i) {
+          const int s = srcIndex + i * 5;
+          b1Arr[i] = srcRow[s + 0];
+          b2Arr[i] = srcRow[s + 1];
+          b3Arr[i] = srcRow[s + 2];
+          b4Arr[i] = srcRow[s + 3];
+          b5Arr[i] = srcRow[s + 4];
+        }
+
+        const uint16x8_t byte1 = vmovl_u8(vld1_u8(b1Arr));
+        const uint16x8_t byte2 = vmovl_u8(vld1_u8(b2Arr));
+        const uint16x8_t byte3 = vmovl_u8(vld1_u8(b3Arr));
+        const uint16x8_t byte4 = vmovl_u8(vld1_u8(b4Arr));
+        const uint16x8_t byte5 = vmovl_u8(vld1_u8(b5Arr));
+
+        uint16x8x4_t out;
+        out.val[0] = vorrq_u16(vshlq_n_u16(vandq_u16(byte2, kMask03), 8), byte1);
+        out.val[1] = vorrq_u16(vshlq_n_u16(vandq_u16(byte3, kMask0F), 6),
+                               vshrq_n_u16(vandq_u16(byte2, kMaskFC), 2));
+        out.val[2] = vorrq_u16(vshlq_n_u16(vandq_u16(byte4, kMask3F), 4),
+                               vshrq_n_u16(vandq_u16(byte3, kMaskF0), 4));
+        out.val[3] = vorrq_u16(vshlq_n_u16(byte5, 2),
+                               vshrq_n_u16(vandq_u16(byte4, kMaskC0), 6));
+        vst4q_u16(dstRow + dstIndex, out);
+        srcIndex += 40;
+        dstIndex += 32;
+      }
+#endif
+      const uint8_t* s = srcRow + srcIndex;
+      uint16_t* d = dstRow + dstIndex;
+      for (; g < groups; ++g) {
+#if defined(__GNUC__) || defined(__clang__)
+        if ((g & 0x3) == 0 && (groups - g) > 8) {
+          __builtin_prefetch(s + 40, 0, 1);
+        }
+#endif
+        const uint16_t byte1 = static_cast<uint16_t>(s[0]);
+        const uint16_t byte2 = static_cast<uint16_t>(s[1]);
+        const uint16_t byte3 = static_cast<uint16_t>(s[2]);
+        const uint16_t byte4 = static_cast<uint16_t>(s[3]);
+        const uint16_t byte5 = static_cast<uint16_t>(s[4]);
+
+        // Same layout as provided python reference:
+        // pixel1 = ((byte2 & 0x03) << 8) + byte1
+        // pixel2 = ((byte3 & 0x0f) << 6) + ((byte2 & 0xfc) >> 2)
+        // pixel3 = ((byte4 & 0x3f) << 4) + ((byte3 & 0xf0) >> 4)
+        // pixel4 = ((byte5 & 0xff) << 2) + ((byte4 & 0xc0) >> 6)
+        d[0] = static_cast<uint16_t>(((byte2 & 0x03) << 8) | byte1);
+        d[1] = static_cast<uint16_t>(((byte3 & 0x0F) << 6) | ((byte2 & 0xFC) >> 2));
+        d[2] = static_cast<uint16_t>(((byte4 & 0x3F) << 4) | ((byte3 & 0xF0) >> 4));
+        d[3] = static_cast<uint16_t>(((byte5 & 0xFF) << 2) | ((byte4 & 0xC0) >> 6));
+
+        s += 5;
+        d += 4;
+      }
+
+      switch (remain) {
+        case 3: {
+          const uint16_t byte1 = static_cast<uint16_t>(s[0]);
+          const uint16_t byte2 = static_cast<uint16_t>(s[1]);
+          const uint16_t byte3 = static_cast<uint16_t>(s[2]);
+          const uint16_t byte4 = static_cast<uint16_t>(s[3]);
+          d[0] = static_cast<uint16_t>(((byte2 & 0x03) << 8) | byte1);
+          d[1] = static_cast<uint16_t>(((byte3 & 0x0F) << 6) | ((byte2 & 0xFC) >> 2));
+          d[2] = static_cast<uint16_t>(((byte4 & 0x3F) << 4) | ((byte3 & 0xF0) >> 4));
+          break;
+        }
+        case 2: {
+          const uint16_t byte1 = static_cast<uint16_t>(s[0]);
+          const uint16_t byte2 = static_cast<uint16_t>(s[1]);
+          const uint16_t byte3 = static_cast<uint16_t>(s[2]);
+          d[0] = static_cast<uint16_t>(((byte2 & 0x03) << 8) | byte1);
+          d[1] = static_cast<uint16_t>(((byte3 & 0x0F) << 6) | ((byte2 & 0xFC) >> 2));
+          break;
+        }
+        case 1: {
+          const uint16_t byte1 = static_cast<uint16_t>(s[0]);
+          const uint16_t byte2 = static_cast<uint16_t>(s[1]);
+          d[0] = static_cast<uint16_t>(((byte2 & 0x03) << 8) | byte1);
+          break;
+        }
+        default:
+          break;
+      }
+      return true;
+    };
+    const auto unpackRaw12Row = [](const uint8_t* srcRow, int srcBytes,
+                                   uint16_t* dstRow, int pixelCount) -> bool {
+      const int pairs = pixelCount / 2;
+      const int remain = pixelCount % 2;
+      const int requiredBytes = pairs * 3 + (remain > 0 ? 2 : 0);
+      if (srcBytes < requiredBytes) {
+        return false;
+      }
+
+      int srcIndex = 0;
+      int dstIndex = 0;
+      for (int p = 0; p < pairs; ++p) {
+        const uint8_t b0 = srcRow[srcIndex + 0];
+        const uint8_t b1 = srcRow[srcIndex + 1];
+        const uint8_t b2 = srcRow[srcIndex + 2];
+        dstRow[dstIndex + 0] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b0) << 4) | (b2 & 0x0F));
+        dstRow[dstIndex + 1] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b1) << 4) | ((b2 >> 4) & 0x0F));
+        srcIndex += 3;
+        dstIndex += 2;
+      }
+      if (remain > 0) {
+        const uint8_t b0 = srcRow[srcIndex + 0];
+        const uint8_t b1 = srcRow[srcIndex + 1];
+        dstRow[dstIndex] = static_cast<uint16_t>(
+            (static_cast<uint16_t>(b0) << 4) | (b1 & 0x0F));
+      }
+      return true;
+    };
+    using RowUnpackFunc = bool (*)(const uint8_t*, int, uint16_t*, int);
+    const auto decodeRowsParallel = [&](RowUnpackFunc rowDecoder) -> bool {
+      if (rowDecoder == nullptr) {
+        return false;
+      }
+      int threadCount = decodeConfig.unpackThreads;
+      if (threadCount <= 0) {
+        const int64_t totalPixels =
+            static_cast<int64_t>(width) * static_cast<int64_t>(height);
+        if (totalPixels >= 8000000LL && height >= 8) {
+          const unsigned hw = std::thread::hardware_concurrency();
+          threadCount = static_cast<int>(hw == 0 ? 2 : hw);
+          threadCount = std::max(2, std::min(4, threadCount));
+        } else {
+          threadCount = 1;
+        }
+      }
+      threadCount = std::max(1, std::min(threadCount, height));
+      if (threadCount > 1) {
+        MY_LOGI("%s decode rows parallel: threadCount=%d w=%d h=%d stride=%d",
+                kCoupledCoreTag, threadCount, width, height, strideBytes);
+      }
+
+      std::atomic<bool> allOk(true);
+      const auto decodeRange = [&](int yBegin, int yEnd) {
+        for (int y = yBegin; y < yEnd; ++y) {
+          if (!allOk.load(std::memory_order_relaxed)) {
+            return;
+          }
+          const uint8_t* srcRow = srcBase + static_cast<size_t>(y) * strideBytes;
+          uint16_t* dstRow =
+              &frameInput->raw.pixels[static_cast<size_t>(y) * frameInput->raw.stride];
+          if (!rowDecoder(srcRow, strideBytes, dstRow, width)) {
+            allOk.store(false, std::memory_order_relaxed);
+            return;
+          }
+        }
+      };
+
+      if (threadCount == 1) {
+        decodeRange(0, height);
+        return allOk.load(std::memory_order_relaxed);
+      }
+
+      std::vector<std::thread> workers;
+      workers.reserve(static_cast<size_t>(threadCount - 1));
+      const int rowsPerThread = (height + threadCount - 1) / threadCount;
+      for (int t = 1; t < threadCount; ++t) {
+        const int yBegin = t * rowsPerThread;
+        const int yEnd = std::min(height, yBegin + rowsPerThread);
+        if (yBegin >= yEnd) {
+          break;
+        }
+        workers.emplace_back(decodeRange, yBegin, yEnd);
+      }
+      decodeRange(0, std::min(height, rowsPerThread));
+      for (auto& worker : workers) {
+        if (worker.joinable()) {
+          worker.join();
+        }
+      }
+      return allOk.load(std::memory_order_relaxed);
+    };
+    const auto verifyRaw10RoundTrip = [&](bool useMtkRaw10Layout) {
+      if (decodeConfig.unpackVerify <= 0) {
+        return;
+      }
+      if (width % 4 != 0) {
+        MY_LOGW("%s raw10 roundtrip verify skipped: width=%d not multiple of 4",
+                kCoupledCoreTag, width);
+        return;
+      }
+      const int packedBytes = (width * 10 + 7) / 8;
+      const int groups = width / 4;
+      std::vector<uint8_t> repacked(static_cast<size_t>(packedBytes), 0);
+      const int sampleRows = std::max(1, decodeConfig.unpackVerifyRows);
+      const int rowStep = std::max(1, height / sampleRows);
+      int checkedRows = 0;
+      int mismatchRows = 0;
+      for (int y = 0; y < height && checkedRows < sampleRows;
+           y += rowStep, ++checkedRows) {
+        const uint16_t* srcUnpacked =
+            &frameInput->raw.pixels[static_cast<size_t>(y) * frameInput->raw.stride];
+        uint8_t* dstPacked = repacked.data();
+
+        for (int g = 0; g < groups; ++g) {
+          const uint16_t p1 = static_cast<uint16_t>(srcUnpacked[g * 4 + 0] & 0x03FF);
+          const uint16_t p2 = static_cast<uint16_t>(srcUnpacked[g * 4 + 1] & 0x03FF);
+          const uint16_t p3 = static_cast<uint16_t>(srcUnpacked[g * 4 + 2] & 0x03FF);
+          const uint16_t p4 = static_cast<uint16_t>(srcUnpacked[g * 4 + 3] & 0x03FF);
+          if (useMtkRaw10Layout) {
+            dstPacked[g * 5 + 0] = static_cast<uint8_t>(p1 & 0xFF);
+            dstPacked[g * 5 + 1] = static_cast<uint8_t>(((p1 >> 8) & 0x03) |
+                                                        ((p2 & 0x3F) << 2));
+            dstPacked[g * 5 + 2] = static_cast<uint8_t>(((p2 >> 6) & 0x0F) |
+                                                        ((p3 & 0x0F) << 4));
+            dstPacked[g * 5 + 3] = static_cast<uint8_t>(((p3 >> 4) & 0x3F) |
+                                                        ((p4 & 0x03) << 6));
+            dstPacked[g * 5 + 4] = static_cast<uint8_t>((p4 >> 2) & 0xFF);
+          } else {
+            dstPacked[g * 5 + 0] = static_cast<uint8_t>((p1 >> 2) & 0xFF);
+            dstPacked[g * 5 + 1] = static_cast<uint8_t>((p2 >> 2) & 0xFF);
+            dstPacked[g * 5 + 2] = static_cast<uint8_t>((p3 >> 2) & 0xFF);
+            dstPacked[g * 5 + 3] = static_cast<uint8_t>((p4 >> 2) & 0xFF);
+            dstPacked[g * 5 + 4] = static_cast<uint8_t>((p1 & 0x03) |
+                                                        ((p2 & 0x03) << 2) |
+                                                        ((p3 & 0x03) << 4) |
+                                                        ((p4 & 0x03) << 6));
+          }
+        }
+
+        const uint8_t* srcPacked = srcBase + static_cast<size_t>(y) * strideBytes;
+        if (std::memcmp(srcPacked, dstPacked, static_cast<size_t>(packedBytes)) !=
+            0) {
+          ++mismatchRows;
+          int mismatchByte = -1;
+          for (int i = 0; i < packedBytes; ++i) {
+            if (srcPacked[i] != dstPacked[i]) {
+              mismatchByte = i;
+              break;
+            }
+          }
+          MY_LOGW(
+              "%s raw10 roundtrip mismatch: row=%d byte=%d src=0x%02x repack=0x%02x layout=%s",
+              kCoupledCoreTag, y, mismatchByte,
+              mismatchByte >= 0 ? srcPacked[mismatchByte] : 0,
+              mismatchByte >= 0 ? dstPacked[mismatchByte] : 0,
+              useMtkRaw10Layout ? "mtk_5byte_4pix" : "mipi_5thbyte_lsb");
+        }
+      }
+      MY_LOGI(
+          "%s raw10 roundtrip verify: rowsChecked=%d mismatchRows=%d layout=%s",
+          kCoupledCoreTag, checkedRows, mismatchRows,
+          useMtkRaw10Layout ? "mtk_5byte_4pix" : "mipi_5thbyte_lsb");
+    };
+
+    const bool isRaw10Packed =
+        (imgFormat == NSCam::eImgFmt_BAYER10 ||
+         imgFormat == NSCam::eImgFmt_BAYER10_MIPI);
+    const bool isRaw12Packed = (imgFormat == NSCam::eImgFmt_BAYER12);
+    const bool isRawUnpacked16 =
+        (imgFormat == NSCam::eImgFmt_BAYER10_UNPAK ||
+         imgFormat == NSCam::eImgFmt_BAYER12_UNPAK);
+    const int packed10Bytes = (width * 10 + 7) / 8;
+    const int packed12Bytes = (width * 12 + 7) / 8;
+    const bool packed10ByStride =
+        (!isRaw10Packed && !isRaw12Packed && !isRawUnpacked16 &&
+         strideBytes >= packed10Bytes && strideBytes < packed12Bytes);
+    const bool packed12ByStride =
+        (!isRaw10Packed && !isRaw12Packed && !isRawUnpacked16 &&
+         strideBytes >= packed12Bytes && strideBytes < width * 2);
+
+    if (isRaw10Packed || packed10ByStride) {
+      const int32_t propRaw10Layout = decodeConfig.raw10LayoutProperty;
+      const bool useMtkRaw10Layout =
+          (propRaw10Layout >= 0)
+              ? (propRaw10Layout != 0)
+              : true;  // default auto -> prefer MTK/python-compatible layout
+      MY_LOGI("%s convert frame decode raw10 packed: fmt=0x%x stride=%d packed10Bytes=%d layout=%s prop=%d unpackThreads=%d verify=%d",
+              kCoupledCoreTag, imgFormat, strideBytes, packed10Bytes,
+              useMtkRaw10Layout ? "mtk_5byte_4pix" : "mipi_5thbyte_lsb",
+              propRaw10Layout, decodeConfig.unpackThreads,
+              decodeConfig.unpackVerify > 0 ? 1 : 0);
+      if (strideBytes < packed10Bytes) {
+        MY_LOGW("%s convert frame failed: raw10 stride=%d < packed10Bytes=%d",
+                kCoupledCoreTag, strideBytes, packed10Bytes);
+        return false;
+      }
+      if (!decodeRowsParallel(useMtkRaw10Layout ? unpackRaw10MtkRow
+                                                : unpackRaw10MipiRow)) {
+        MY_LOGW("%s convert frame failed: raw10 unpack width=%d height=%d stride=%d",
+                kCoupledCoreTag, width, height, strideBytes);
+        return false;
+      }
+      verifyRaw10RoundTrip(useMtkRaw10Layout);
+    } else if (isRaw12Packed || packed12ByStride) {
+      MY_LOGI("%s convert frame decode raw12 packed: fmt=0x%x stride=%d packed12Bytes=%d unpackThreads=%d",
+              kCoupledCoreTag, imgFormat, strideBytes, packed12Bytes,
+              decodeConfig.unpackThreads);
+      if (strideBytes < packed12Bytes) {
+        MY_LOGW("%s convert frame failed: raw12 stride=%d < packed12Bytes=%d",
+                kCoupledCoreTag, strideBytes, packed12Bytes);
+        return false;
+      }
+      if (!decodeRowsParallel(unpackRaw12Row)) {
+        MY_LOGW("%s convert frame failed: raw12 unpack width=%d height=%d stride=%d",
+                kCoupledCoreTag, width, height, strideBytes);
+        return false;
+      }
+    } else if (isRawUnpacked16 || strideBytes >= width * 2) {
+      MY_LOGI("%s convert frame decode unpacked16: fmt=0x%x stride=%d",
+              kCoupledCoreTag, imgFormat, strideBytes);
+      for (int y = 0; y < height; ++y) {
+        const uint8_t* srcRow = srcBase + static_cast<size_t>(y) * strideBytes;
+        uint16_t* dstRow =
+            &frameInput->raw.pixels[static_cast<size_t>(y) * frameInput->raw.stride];
+        for (int x = 0; x < width; ++x) {
+          const uint16_t lo = static_cast<uint16_t>(srcRow[x * 2]);
+          const uint16_t hi = static_cast<uint16_t>(srcRow[x * 2 + 1]);
+          dstRow[x] = static_cast<uint16_t>((hi << 8) | lo);
+        }
+      }
+    } else if (strideBytes >= width) {
+      MY_LOGW(
+          "%s convert frame fallback: fmt=0x%x stride=%d < width*2=%d, treat "
+          "plane0 as 8-bit and upscale to 16-bit",
+          kCoupledCoreTag, imgFormat, strideBytes, width * 2);
+      for (int y = 0; y < height; ++y) {
+        const uint8_t* srcRow = srcBase + static_cast<size_t>(y) * strideBytes;
+        uint16_t* dstRow =
+            &frameInput->raw.pixels[static_cast<size_t>(y) * frameInput->raw.stride];
+        for (int x = 0; x < width; ++x) {
+          dstRow[x] = static_cast<uint16_t>(static_cast<uint16_t>(srcRow[x]) << 8);
+        }
+      }
+    } else {
+      MY_LOGW(
+          "%s convert frame failed: unsupported stride=%d for width=%d",
+          kCoupledCoreTag, strideBytes, width);
+      return false;
+    }
+
+    IMetadata* pAppMeta =
+        request->mIMetadataApp ? request->mIMetadataApp->acquire() : nullptr;
+    IMetadata* pHalMeta =
+        request->mIMetadataHal ? request->mIMetadataHal->acquire() : nullptr;
+    IMetadata* pHalMetaDynamic = request->mIMetadataDynamic
+                                     ? request->mIMetadataDynamic->acquire()
+                                     : nullptr;
+
+    MINT64 timestampNs = 0;
+    if (pHalMetaDynamic != nullptr) {
+      IMetadata::getEntry<MINT64>(pHalMetaDynamic, MTK_SENSOR_TIMESTAMP,
+                                  timestampNs);
+    }
+    if (timestampNs == 0 && pHalMeta != nullptr) {
+      MINT32 frameNum = 0;
+      if (IMetadata::getEntry<MINT32>(pHalMeta, MTK_PIPELINE_FRAME_NUMBER,
+                                      frameNum)) {
+        timestampNs = static_cast<MINT64>(frameNum);
+      }
+    }
+    frameInput->meta.timestampNs = timestampNs;
+
+    MINT32 iso = 0;
+    if (pHalMetaDynamic != nullptr) {
+      IMetadata::getEntry<MINT32>(pHalMetaDynamic, MTK_SENSOR_SENSITIVITY, iso);
+    }
+    if (iso <= 0 && pAppMeta != nullptr) {
+      IMetadata::getEntry<MINT32>(pAppMeta, MTK_SENSOR_SENSITIVITY, iso);
+    }
+    frameInput->meta.iso = iso;
+
+    MINT64 exposureNs = 0;
+    if (pHalMetaDynamic != nullptr) {
+      IMetadata::getEntry<MINT64>(pHalMetaDynamic, MTK_SENSOR_EXPOSURE_TIME,
+                                  exposureNs);
+    }
+    if (exposureNs <= 0 && pAppMeta != nullptr) {
+      IMetadata::getEntry<MINT64>(pAppMeta, MTK_SENSOR_EXPOSURE_TIME, exposureNs);
+    }
+    frameInput->meta.exposureNs = static_cast<int32_t>(
+        std::max<MINT64>(0, std::min<MINT64>(exposureNs, INT32_MAX)));
+    frameInput->meta.sensorMode = mSensorMode;
+
+    MUINT8 flashMode = MTK_FLASH_MODE_OFF;
+    if (pAppMeta != nullptr &&
+        IMetadata::getEntry<MUINT8>(pAppMeta, MTK_FLASH_MODE, flashMode)) {
+      frameInput->meta.flashOn = (flashMode != MTK_FLASH_MODE_OFF);
+    } else {
+      frameInput->meta.flashOn = static_cast<bool>(mFlashOn);
+    }
+
+    MUINT8 aeState = 0;
+    if (pHalMetaDynamic != nullptr &&
+        IMetadata::getEntry<MUINT8>(pHalMetaDynamic, MTK_CONTROL_AE_STATE, aeState)) {
+      bool aeStable = (aeState == MTK_CONTROL_AE_STATE_CONVERGED);
+#ifdef MTK_CONTROL_AE_STATE_LOCKED
+      aeStable = aeStable || (aeState == MTK_CONTROL_AE_STATE_LOCKED);
+#endif
+      frameInput->meta.aeStable = aeStable;
+    } else {
+      frameInput->meta.aeStable = false;
+    }
+
+    MUINT8 afState = 0;
+    if (pHalMetaDynamic != nullptr &&
+        IMetadata::getEntry<MUINT8>(pHalMetaDynamic, MTK_CONTROL_AF_STATE, afState)) {
+      bool afStable =
+          (afState == MTK_CONTROL_AF_STATE_FOCUSED_LOCKED ||
+           afState == MTK_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED);
+#ifdef MTK_CONTROL_AF_STATE_PASSIVE_FOCUSED
+      afStable = afStable || (afState == MTK_CONTROL_AF_STATE_PASSIVE_FOCUSED);
+#endif
+      frameInput->meta.afStable = afStable;
+    } else {
+      frameInput->meta.afStable = false;
+    }
+
+#if (SUPPORT_YUV_BSS == 0)
+    frameInput->meta.bssRank = static_cast<int32_t>(request->mRequestBSSIndex);
+#else
+    frameInput->meta.bssRank = static_cast<int32_t>(request->mRequestIndex);
+#endif
+
+#ifdef MTK_CONTROL_VIDEO_STABILIZATION_MODE
+    MUINT8 eisMode = 0;
+    if (pAppMeta != nullptr &&
+        IMetadata::getEntry<MUINT8>(pAppMeta, MTK_CONTROL_VIDEO_STABILIZATION_MODE, eisMode)) {
+#ifdef MTK_CONTROL_VIDEO_STABILIZATION_MODE_ON
+      frameInput->meta.eisStable = (eisMode == MTK_CONTROL_VIDEO_STABILIZATION_MODE_ON);
+#else
+      frameInput->meta.eisStable = (eisMode != 0);
+#endif
+    } else {
+      frameInput->meta.eisStable = (mEnableEisCrop == 0);
+    }
+#else
+    frameInput->meta.eisStable = (mEnableEisCrop == 0);
+#endif
+
+#ifdef MTK_SENSOR_ROLLING_SHUTTER_SKEW
+    MINT64 rollingShutterSkew = 0;
+    if (pHalMetaDynamic != nullptr &&
+        IMetadata::getEntry<MINT64>(pHalMetaDynamic, MTK_SENSOR_ROLLING_SHUTTER_SKEW,
+                                    rollingShutterSkew) &&
+        frameInput->meta.exposureNs > 0) {
+      frameInput->meta.gyroMotion = std::max(
+          0.0f, std::min(1.0f,
+                         static_cast<float>(rollingShutterSkew) /
+                             static_cast<float>(frameInput->meta.exposureNs)));
+    } else {
+      frameInput->meta.gyroMotion = -1.0f;
+    }
+#else
+    frameInput->meta.gyroMotion = -1.0f;
+#endif
+
+    auto mapColorFilterToBayer = [](int cfaValue) -> Coupled::BayerPattern {
+      switch (cfaValue) {
+        case 0:
+          return Coupled::BayerPattern::RGGB;
+        case 1:
+          return Coupled::BayerPattern::GRBG;
+        case 2:
+          return Coupled::BayerPattern::GBRG;
+        case 3:
+          return Coupled::BayerPattern::BGGR;
+        default:
+          return Coupled::BayerPattern::Unknown;
+      }
+    };
+    auto bayerToString = [](Coupled::BayerPattern pattern) -> const char* {
+      switch (pattern) {
+        case Coupled::BayerPattern::RGGB:
+          return "RGGB";
+        case Coupled::BayerPattern::GRBG:
+          return "GRBG";
+        case Coupled::BayerPattern::GBRG:
+          return "GBRG";
+        case Coupled::BayerPattern::BGGR:
+          return "BGGR";
+        default:
+          return "UNKNOWN";
+      }
+    };
+
+    int cfaValue = -1;
+    MUINT8 cfaU8 = 0;
+    bool hasCfa = false;
+    if (pHalMetaDynamic != nullptr &&
+        IMetadata::getEntry<MUINT8>(pHalMetaDynamic,
+                                    MTK_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT,
+                                    cfaU8)) {
+      cfaValue = static_cast<int>(cfaU8);
+      hasCfa = true;
+    } else if (pHalMeta != nullptr &&
+               IMetadata::getEntry<MUINT8>(pHalMeta,
+                                           MTK_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT,
+                                           cfaU8)) {
+      cfaValue = static_cast<int>(cfaU8);
+      hasCfa = true;
+    } else if (pAppMeta != nullptr &&
+               IMetadata::getEntry<MUINT8>(pAppMeta,
+                                           MTK_SENSOR_INFO_COLOR_FILTER_ARRANGEMENT,
+                                           cfaU8)) {
+      cfaValue = static_cast<int>(cfaU8);
+      hasCfa = true;
+    }
+
+    const MINT32 propBayerPattern = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.bayer_pattern", -1);
+    Coupled::BayerPattern resolvedPattern = Coupled::BayerPattern::Unknown;
+    const char* patternSource = "unknown";
+    if (hasCfa) {
+      resolvedPattern = mapColorFilterToBayer(cfaValue);
+      patternSource = "metadata";
+    }
+    if (propBayerPattern >= 0) {
+      resolvedPattern = mapColorFilterToBayer(propBayerPattern);
+      patternSource = "property";
+    }
+    if (resolvedPattern == Coupled::BayerPattern::Unknown) {
+      resolvedPattern = Coupled::BayerPattern::RGGB;
+      patternSource = "fallback_rggb";
+    }
+    frameInput->meta.bayerPattern = static_cast<int32_t>(resolvedPattern);
+    const MINT32 propLogBayer = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.log_bayer", 1);
+    if (propLogBayer > 0) {
+      MY_LOGI(
+          "%s bayer resolved: pattern=%s(%d) source=%s metaCfa=%d prop=%d ts=%lld",
+          kCoupledCoreTag, bayerToString(resolvedPattern),
+          static_cast<int>(resolvedPattern), patternSource, hasCfa ? cfaValue : -1,
+          propBayerPattern, static_cast<long long>(frameInput->meta.timestampNs));
+    } else {
+      MY_LOGD(
+          "%s bayer resolved: pattern=%s(%d) source=%s metaCfa=%d prop=%d ts=%lld",
+          kCoupledCoreTag, bayerToString(resolvedPattern),
+          static_cast<int>(resolvedPattern), patternSource, hasCfa ? cfaValue : -1,
+          propBayerPattern, static_cast<long long>(frameInput->meta.timestampNs));
+    }
+
+    return true;
+  }
+
+  void runCoupledAlgo(const vector<RequestPtr>& requests,
+                      MINT32 processUniqueKey,
+                      int sensorId,
+                      int requestCount,
+                      vector<size_t>* selectedOrder) {
+    if (selectedOrder != nullptr) {
+      selectedOrder->clear();
+    }
+    if (requests.empty()) {
+      MY_LOGW("%s run MFNRAlgo skipped: empty request list (sensorId=%d key=%d)",
+              kCoupledCoreTag, sensorId, processUniqueKey);
+      return;
+    }
+
+    const MINT32 propDump = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.dump", 0);
+    CoupledDecodeConfig decodeConfig;
+    decodeConfig.dumpPlatformRaw = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.dump_platform_raw", 0);
+    decodeConfig.dumpPlatformRawMaxFrames = std::max<MINT32>(
+        0, NSCam::Utils::Properties::property_get_int32(
+               "vendor.debug.mfnralgo.dump_platform_raw_max_frames", 1));
+    decodeConfig.dumpPlatformRawFrameStride = std::max<MINT32>(
+        1, NSCam::Utils::Properties::property_get_int32(
+               "vendor.debug.mfnralgo.dump_platform_raw_frame_stride", 1));
+    decodeConfig.raw10LayoutProperty = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.raw10_layout", 1);
+    decodeConfig.unpackThreads = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.unpack_threads", 0);
+    decodeConfig.unpackVerify = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.unpack_verify", 0);
+    decodeConfig.unpackVerifyRows = std::max<MINT32>(
+        1, NSCam::Utils::Properties::property_get_int32(
+               "vendor.debug.mfnralgo.unpack_verify_rows", 3));
+    MY_LOGI(
+        "%s coupled decode config: dumpPlatformRaw=%d raw10LayoutProp=%d "
+        "unpackThreads=%d verify=%d verifyRows=%d dumpRawMax=%d dumpRawStride=%d",
+        kCoupledCoreTag, decodeConfig.dumpPlatformRaw > 0 ? 1 : 0,
+        decodeConfig.raw10LayoutProperty, decodeConfig.unpackThreads,
+        decodeConfig.unpackVerify > 0 ? 1 : 0, decodeConfig.unpackVerifyRows,
+        decodeConfig.dumpPlatformRawMaxFrames,
+        decodeConfig.dumpPlatformRawFrameStride);
+
+    Coupled::RunInput input;
+    input.baseFrameIndex = 0;
+    input.frames.reserve(requests.size());
+    vector<size_t> requestIndexMap;
+    requestIndexMap.reserve(requests.size());
+    for (size_t i = 0; i < requests.size(); ++i) {
+      input.frames.emplace_back();
+      if (!convertRequestToCoupledFrame(requests[i], &input.frames.back(),
+                                        decodeConfig)) {
+        MY_LOGW("%s request[%zu] convert failed, skip this frame",
+                kCoupledCoreTag, i);
+        input.frames.pop_back();
+        continue;
+      }
+      requestIndexMap.push_back(i);
+    }
+    if (input.frames.empty()) {
+      MY_LOGW("%s run MFNRAlgo skipped: no valid input frames after conversion",
+              kCoupledCoreTag);
+      return;
+    }
+    const MINT32 propLogBayer = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.log_bayer", 1);
+    if (propLogBayer > 0) {
+      auto bayerToString = [](int pattern) -> const char* {
+        switch (pattern) {
+          case static_cast<int>(Coupled::BayerPattern::RGGB):
+            return "RGGB";
+          case static_cast<int>(Coupled::BayerPattern::GRBG):
+            return "GRBG";
+          case static_cast<int>(Coupled::BayerPattern::GBRG):
+            return "GBRG";
+          case static_cast<int>(Coupled::BayerPattern::BGGR):
+            return "BGGR";
+          default:
+            return "UNKNOWN";
+        }
+      };
+      std::ostringstream bayerSummary;
+      bayerSummary << kCoupledCoreTag << " coupled input bayer: ";
+      for (size_t i = 0; i < input.frames.size(); ++i) {
+        if (i > 0) {
+          bayerSummary << ", ";
+        }
+        bayerSummary << "f" << i << "="
+                     << bayerToString(input.frames[i].meta.bayerPattern)
+                     << "(" << input.frames[i].meta.bayerPattern << ")";
+      }
+      MY_LOGI("%s", bayerSummary.str().c_str());
+    }
+
+    const MINT32 propDumpAligned = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.dump_aligned", 1);
+    const MINT32 propTargetFrameCount =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.target_count", requestCount);
+    const MINT32 propMinSelectedCount =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.min_selected_count",
+            std::min<MINT32>(3, std::max<MINT32>(1, requestCount)));
+    const MINT32 propMotionThX1000 = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.motion_th_x1000", 280);
+    const MINT32 propConfidenceFloorX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.conf_floor_x1000", 40);
+    const MINT32 propDiffThreshold = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.diff_th", 96);
+    const MINT32 propPyramidLevels = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.pyramid_levels", 3);
+    const MINT32 propSearchRadius = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.search_radius", 8);
+    const MINT32 propPatchRadius = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.patch_radius", 4);
+    const MINT32 propSampleStep = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.sample_step", 4);
+    const MINT32 propMotionSampleStep = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.motion_sample_step", 2);
+    const MINT32 propMotionTileSize = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.motion_tile_size", 64);
+    const MINT32 propMotionHardRejectP90X1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.motion_hard_p90_x1000", 950);
+    const MINT32 propSevereSaturationX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.severe_sat_x1000", 350);
+    const MINT32 propMinQualityScoreX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.min_quality_score_x1000", -300);
+    const MINT32 propMinQualitySoftFloorX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.min_quality_soft_floor_x1000", -550);
+    const MINT32 propMinQualityRelaxMarginX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.min_quality_relax_margin_x1000", 200);
+    const MINT32 propScoreWeightConfX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.score_w_conf_x1000", 1000);
+    const MINT32 propScoreWeightMotionX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.score_w_motion_x1000", 1000);
+    const MINT32 propScoreWeightBlurX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.score_w_blur_x1000", 350);
+    const MINT32 propScoreWeightExposureX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.score_w_exposure_x1000",
+            NSCam::Utils::Properties::property_get_int32(
+                "vendor.debug.mfnralgo.score_w_exp_x1000", 300));
+    const MINT32 propScoreWeightSaturationX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.score_w_saturation_x1000",
+            NSCam::Utils::Properties::property_get_int32(
+                "vendor.debug.mfnralgo.score_w_sat_x1000", 450));
+    const MINT32 propScoreWeightPriorX1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.score_w_prior_x1000", 180);
+    const MINT32 propEnableDynamicTarget =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_target_enable",
+            NSCam::Utils::Properties::property_get_int32(
+                "vendor.debug.mfnralgo.enable_dynamic_target", 1));
+    const MINT32 propDynamicLowLightIso =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_lowlight_iso", 1000);
+    const MINT32 propDynamicLowLightExposureNs =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_lowlight_exposure_ns",
+            NSCam::Utils::Properties::property_get_int32(
+                "vendor.debug.mfnralgo.dynamic_lowlight_exp_ns", 12000000));
+    const MINT32 propDynamicHighMotionP90X1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_high_motion_p90_x1000", 450);
+    const MINT32 propDynamicVeryHighMotionP90X1000 =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_very_high_motion_p90_x1000", 700);
+    const MINT32 propDynamicNightTargetMin =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_night_target_min", 4);
+    const MINT32 propDynamicNightTargetMax =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_night_target_max", 6);
+    const MINT32 propDynamicHighMotionTarget =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_high_motion_target", 3);
+    const MINT32 propDynamicVeryHighMotionTarget =
+        NSCam::Utils::Properties::property_get_int32(
+            "vendor.debug.mfnralgo.dynamic_very_high_motion_target", 2);
+    const MINT32 propMfnrAlgoEnable = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.mfnralgo.enable", -1);
+
+#if MFNR_RAW_CONDITIONER_AVAILABLE
+    const MINT32 propRawCondEnable = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.rawcond.enable", 1);
+    const MINT32 propRawCondDump = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.rawcond.dump", 0);
+    const MINT32 propRawCondHotPixelTh = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.rawcond.hot_pixel_th", -1);
+    const MINT32 propRawCondTuningEnable = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.rawcond.tuning_enable", 1);
+    const MINT32 propRawCondTuningLog = NSCam::Utils::Properties::property_get_int32(
+        "vendor.debug.rawcond.tuning_log", 1);
+    if (mEnableRawConditionerCodeSwitch && propRawCondEnable > 0) {
+      Precond::ConditionerConfig conditionerConfig;
+      conditionerConfig.enableDebugDump = (propRawCondDump > 0);
+      conditionerConfig.debugDumpDir =
+          "/data/vendor/camera_dump/mfnralgo/rawconditioner";
+      if (propRawCondHotPixelTh > 0) {
+        conditionerConfig.hotPixelThreshold =
+            std::max(16.0f, static_cast<float>(propRawCondHotPixelTh));
+      }
+
+      bool loadedTuning = false;
+      std::string loadedTuningPath;
+      if (propRawCondTuningEnable > 0) {
+        const auto trim = [](const std::string& in) -> std::string {
+          size_t begin = 0;
+          while (begin < in.size() &&
+                 std::isspace(static_cast<unsigned char>(in[begin]))) {
+            ++begin;
+          }
+          size_t end = in.size();
+          while (end > begin &&
+                 std::isspace(static_cast<unsigned char>(in[end - 1]))) {
+            --end;
+          }
+          return in.substr(begin, end - begin);
+        };
+        const auto parseBool = [&](const std::string& text, bool* out) -> bool {
+          if (out == nullptr) {
+            return false;
+          }
+          std::string value = trim(text);
+          std::transform(value.begin(), value.end(), value.begin(),
+                         [](char c) {
+                           return static_cast<char>(
+                               std::tolower(static_cast<unsigned char>(c)));
+                         });
+          if (value == "1" || value == "true" || value == "on" ||
+              value == "yes") {
+            *out = true;
+            return true;
+          }
+          if (value == "0" || value == "false" || value == "off" ||
+              value == "no") {
+            *out = false;
+            return true;
+          }
+          return false;
+        };
+        const auto parseFloat = [&](const std::string& text, float* out) -> bool {
+          if (out == nullptr) {
+            return false;
+          }
+          const std::string value = trim(text);
+          if (value.empty()) {
+            return false;
+          }
+          errno = 0;
+          char* endPtr = nullptr;
+          const float parsed = std::strtof(value.c_str(), &endPtr);
+          if (endPtr == value.c_str() || errno == ERANGE) {
+            return false;
+          }
+          while (*endPtr != '\0' &&
+                 std::isspace(static_cast<unsigned char>(*endPtr))) {
+            ++endPtr;
+          }
+          if (*endPtr != '\0') {
+            return false;
+          }
+          *out = parsed;
+          return true;
+        };
+        const auto parseString = [&](const std::string& text, std::string* out)
+            -> bool {
+          if (out == nullptr) {
+            return false;
+          }
+          const std::string value = trim(text);
+          if (value.empty()) {
+            return false;
+          }
+          *out = value;
+          return true;
+        };
+        const auto loadKvFile = [&](const std::string& path,
+                                    std::unordered_map<std::string, std::string>* kv)
+            -> bool {
+          if (kv == nullptr) {
+            return false;
+          }
+          std::ifstream ifs(path);
+          if (!ifs.is_open()) {
+            return false;
+          }
+          kv->clear();
+          std::string line;
+          while (std::getline(ifs, line)) {
+            const size_t sharp = line.find('#');
+            if (sharp != std::string::npos) {
+              line = line.substr(0, sharp);
+            }
+            const size_t slash = line.find("//");
+            if (slash != std::string::npos) {
+              line = line.substr(0, slash);
+            }
+            const size_t equalPos = line.find('=');
+            if (equalPos == std::string::npos) {
+              continue;
+            }
+            const std::string key = trim(line.substr(0, equalPos));
+            const std::string value = trim(line.substr(equalPos + 1));
+            if (!key.empty() && !value.empty()) {
+              (*kv)[key] = value;
+            }
+          }
+          return !kv->empty();
+        };
+
+        std::unordered_map<std::string, std::string> tuningKv;
+        const std::string tuningPath =
+            "/data/vendor/camera_dump/rawconditioner_tuning.conf";
+        if (loadKvFile(tuningPath, &tuningKv)) {
+          loadedTuning = true;
+          loadedTuningPath = tuningPath;
+
+          const auto applyBool = [&](const char* key, bool* target) {
+            auto it = tuningKv.find(key);
+            if (it == tuningKv.end() || target == nullptr) {
+              return;
+            }
+            bool parsed = false;
+            if (parseBool(it->second, &parsed)) {
+              *target = parsed;
+            }
+          };
+          const auto applyFloat = [&](const char* key, float* target,
+                                      float minV, float maxV) {
+            auto it = tuningKv.find(key);
+            if (it == tuningKv.end() || target == nullptr) {
+              return;
+            }
+            float parsed = 0.0f;
+            if (parseFloat(it->second, &parsed)) {
+              *target = std::max(minV, std::min(maxV, parsed));
+            }
+          };
+          const auto applyInt = [&](const char* key, int* target, int minV,
+                                    int maxV) {
+            if (target == nullptr) {
+              return;
+            }
+            auto it = tuningKv.find(key);
+            if (it == tuningKv.end()) {
+              return;
+            }
+            float parsed = 0.0f;
+            if (parseFloat(it->second, &parsed)) {
+              const int v = static_cast<int>(std::lround(parsed));
+              *target = std::max(minV, std::min(maxV, v));
+            }
+          };
+          const auto applyString = [&](const char* key, std::string* target) {
+            auto it = tuningKv.find(key);
+            if (it == tuningKv.end() || target == nullptr) {
+              return;
+            }
+            std::string parsed;
+            if (parseString(it->second, &parsed)) {
+              *target = parsed;
+            }
+          };
+
+          applyBool("enableDebugDump", &conditionerConfig.enableDebugDump);
+          applyString("debugDumpDir", &conditionerConfig.debugDumpDir);
+          applyBool("enableRowColumnCorrection",
+                    &conditionerConfig.enableRowColumnCorrection);
+          applyFloat("rowCorrectionStrength",
+                     &conditionerConfig.rowCorrectionStrength, 0.0f, 1.0f);
+          applyFloat("columnCorrectionStrength",
+                     &conditionerConfig.columnCorrectionStrength, 0.0f, 1.0f);
+          applyFloat("maxRowOffset", &conditionerConfig.maxRowOffset, 0.0f, 256.0f);
+          applyFloat("maxColumnOffset", &conditionerConfig.maxColumnOffset, 0.0f,
+                     256.0f);
+          applyBool("enableStripeSuppression",
+                    &conditionerConfig.enableStripeSuppression);
+          applyFloat("stripeSuppressionStrength",
+                     &conditionerConfig.stripeSuppressionStrength, 0.0f, 1.0f);
+          applyBool("enableHotPixelRepair", &conditionerConfig.enableHotPixelRepair);
+          applyFloat("hotPixelThreshold", &conditionerConfig.hotPixelThreshold, 8.0f,
+                     1024.0f);
+          applyBool("enableHotPixelHighIsoOnly",
+                    &conditionerConfig.enableHotPixelHighIsoOnly);
+          applyFloat("hotPixelMinIso", &conditionerConfig.hotPixelMinIso,
+                     0.0f, 12800.0f);
+          applyFloat("hotPixelMinExposureMs",
+                     &conditionerConfig.hotPixelMinExposureMs, 0.0f, 1000.0f);
+          applyBool("hotPixelGateUseAnd", &conditionerConfig.hotPixelGateUseAnd);
+          applyInt("hotPixelRepairMaxThreads",
+                   &conditionerConfig.hotPixelRepairMaxThreads, 0, 16);
+          applyInt("hotPixelRepairRowBlock",
+                   &conditionerConfig.hotPixelRepairRowBlock, 16, 256);
+          applyBool("enableBlackLevelResidualCorrection",
+                    &conditionerConfig.enableBlackLevelResidualCorrection);
+          applyFloat("maxBlackLevelResidual",
+                     &conditionerConfig.maxBlackLevelResidual, 0.0f, 128.0f);
+          applyBool("enableGainAwareNormalization",
+                    &conditionerConfig.enableGainAwareNormalization);
+          applyFloat("gainAnchor", &conditionerConfig.gainAnchor, 1.0f, 64.0f);
+          applyFloat("gainNormalizationStrength",
+                     &conditionerConfig.gainNormalizationStrength, 0.0f, 1.0f);
+          applyFloat("maxGainAdjustment", &conditionerConfig.maxGainAdjustment,
+                     0.0f, 256.0f);
+          applyBool("enableHighFrequencySuppression",
+                    &conditionerConfig.enableHighFrequencySuppression);
+          applyFloat("highFrequencyThreshold",
+                     &conditionerConfig.highFrequencyThreshold, 1.0f, 2048.0f);
+          applyFloat("highFrequencyStrength",
+                     &conditionerConfig.highFrequencyStrength, 0.0f, 1.0f);
+          applyFloat("maxHighFrequencyAdjustment",
+                     &conditionerConfig.maxHighFrequencyAdjustment, 0.0f, 256.0f);
+          applyBool("enableDarkRegionProtection",
+                    &conditionerConfig.enableDarkRegionProtection);
+          applyFloat("darkProtectionSigma", &conditionerConfig.darkProtectionSigma,
+                     0.5f, 32.0f);
+          applyFloat("colorConsistencyStrength",
+                     &conditionerConfig.colorConsistencyStrength, 0.0f, 1.0f);
+          applyBool("enableLocalChromaRatioConstraint",
+                    &conditionerConfig.enableLocalChromaRatioConstraint);
+          applyFloat("chromaRatioConstraintStrength",
+                     &conditionerConfig.chromaRatioConstraintStrength, 0.0f, 1.0f);
+          applyFloat("chromaRatioDeltaLimit",
+                     &conditionerConfig.chromaRatioDeltaLimit, 0.0f, 0.5f);
+          applyFloat("chromaRatioMinGreen", &conditionerConfig.chromaRatioMinGreen,
+                     1.0f, 256.0f);
+          applyFloat("tileTemporalSmoothing",
+                     &conditionerConfig.tileTemporalSmoothing, 0.0f, 0.95f);
+          applyBool("enableTileSceneGrading",
+                    &conditionerConfig.enableTileSceneGrading);
+          applyFloat("sceneDarkLumaThreshold",
+                     &conditionerConfig.sceneDarkLumaThreshold, 0.0f, 512.0f);
+          applyFloat("sceneDarkLowTextureScale",
+                     &conditionerConfig.sceneDarkLowTextureScale, 0.3f, 1.3f);
+          applyFloat("sceneDarkHighTextureScale",
+                     &conditionerConfig.sceneDarkHighTextureScale, 0.3f, 1.3f);
+          applyFloat("sceneBrightLowTextureScale",
+                     &conditionerConfig.sceneBrightLowTextureScale, 0.3f, 1.5f);
+          applyFloat("sceneBrightHighTextureScale",
+                     &conditionerConfig.sceneBrightHighTextureScale, 0.3f, 1.5f);
+          applyFloat("sceneHighMotionThreshold",
+                     &conditionerConfig.sceneHighMotionThreshold, 0.0f, 1.0f);
+          applyFloat("sceneHighMotionScale",
+                     &conditionerConfig.sceneHighMotionScale, 0.3f, 1.2f);
+          applyFloat("noiseModelLumaPivot", &conditionerConfig.noiseModelLumaPivot,
+                     8.0f, 512.0f);
+          applyFloat("darkChannelSigmaBoost",
+                     &conditionerConfig.darkChannelSigmaBoost, 1.0f, 3.0f);
+          applyFloat("brightChannelSigmaScale",
+                     &conditionerConfig.brightChannelSigmaScale, 0.3f, 1.2f);
+          applyFloat("isoSigmaReference", &conditionerConfig.isoSigmaReference,
+                     100.0f, 6400.0f);
+          applyFloat("isoSigmaScaleStrength",
+                     &conditionerConfig.isoSigmaScaleStrength, 0.0f, 1.0f);
+          applyFloat("maxRewriteRatio", &conditionerConfig.maxRewriteRatio, 0.0f,
+                     1.0f);
+          applyFloat("maxStrongRewriteRatio",
+                     &conditionerConfig.maxStrongRewriteRatio, 0.0f, 1.0f);
+          applyBool("enableTextureAwareControl",
+                    &conditionerConfig.enableTextureAwareControl);
+          applyFloat("lowTextureRatioThreshold",
+                     &conditionerConfig.lowTextureRatioThreshold, 0.1f, 2.0f);
+          applyFloat("highTextureRatioThreshold",
+                     &conditionerConfig.highTextureRatioThreshold, 0.2f, 5.0f);
+          applyFloat("lowTextureDarkStrengthScale",
+                     &conditionerConfig.lowTextureDarkStrengthScale, 0.0f, 1.0f);
+          applyFloat("highTextureEdgeProtectBoost",
+                     &conditionerConfig.highTextureEdgeProtectBoost, 0.0f, 1.0f);
+          applyFloat("cfaStrengthScaleR", &conditionerConfig.cfaStrengthScaleR,
+                     0.5f, 2.0f);
+          applyFloat("cfaStrengthScaleGr", &conditionerConfig.cfaStrengthScaleGr,
+                     0.5f, 2.0f);
+          applyFloat("cfaStrengthScaleGb", &conditionerConfig.cfaStrengthScaleGb,
+                     0.5f, 2.0f);
+          applyFloat("cfaStrengthScaleB", &conditionerConfig.cfaStrengthScaleB,
+                     0.5f, 2.0f);
+          applyFloat("wbThresholdInfluence", &conditionerConfig.wbThresholdInfluence,
+                     0.0f, 1.0f);
+          applyFloat("blackLevelSigmaInfluence",
+                     &conditionerConfig.blackLevelSigmaInfluence, 0.0f, 1.0f);
+          applyBool("enableTemporalConsistency",
+                    &conditionerConfig.enableTemporalConsistency);
+          applyFloat("temporalConsistencyAlpha",
+                     &conditionerConfig.temporalConsistencyAlpha, 0.0f, 0.95f);
+          applyFloat("temporalDarkChromaMinScale",
+                     &conditionerConfig.temporalDarkChromaMinScale, 0.4f, 1.5f);
+          applyFloat("temporalDarkChromaMaxScale",
+                     &conditionerConfig.temporalDarkChromaMaxScale, 0.6f, 2.0f);
+          applyFloat("temporalResidualMinScale",
+                     &conditionerConfig.temporalResidualMinScale, 0.4f, 1.5f);
+          applyFloat("temporalResidualMaxScale",
+                     &conditionerConfig.temporalResidualMaxScale, 0.6f, 2.0f);
+          applyBool("enableDirectionalHfSuppression",
+                    &conditionerConfig.enableDirectionalHfSuppression);
+          applyFloat("directionalHfEdgePreserve",
+                     &conditionerConfig.directionalHfEdgePreserve, 0.0f, 1.0f);
+          applyBool("enableBoundaryGuard", &conditionerConfig.enableBoundaryGuard);
+          applyFloat("boundaryGradientThreshold",
+                     &conditionerConfig.boundaryGradientThreshold, 8.0f, 2048.0f);
+          applyFloat("boundaryProtectionStrength",
+                     &conditionerConfig.boundaryProtectionStrength, 0.0f, 1.0f);
+          applyFloat("boundaryMinScale", &conditionerConfig.boundaryMinScale,
+                     0.05f, 1.0f);
+          applyBool("enablePersistentDefectMap",
+                    &conditionerConfig.enablePersistentDefectMap);
+          applyInt("persistentDefectHitThreshold",
+                   &conditionerConfig.persistentDefectHitThreshold, 1, 15);
+          applyInt("persistentDefectMaxCount",
+                   &conditionerConfig.persistentDefectMaxCount, 1, 63);
+          applyInt("persistentDefectDecayStep",
+                   &conditionerConfig.persistentDefectDecayStep, 0, 15);
+          applyFloat("persistentDefectPullBoost",
+                     &conditionerConfig.persistentDefectPullBoost, 0.0f, 1.0f);
+          applyBool("enableQualityGuard", &conditionerConfig.enableQualityGuard);
+          applyFloat("qualityGuardDarkChromaThreshold",
+                     &conditionerConfig.qualityGuardDarkChromaThreshold, 0.0f, 128.0f);
+          applyFloat("qualityGuardChromaIncreaseThreshold",
+                     &conditionerConfig.qualityGuardChromaIncreaseThreshold, 0.0f, 1.0f);
+          applyFloat("qualityGuardEdgeLossThreshold",
+                     &conditionerConfig.qualityGuardEdgeLossThreshold, 0.0f, 1.0f);
+          applyFloat("qualityGuardMaxBlendBack",
+                     &conditionerConfig.qualityGuardMaxBlendBack, 0.0f, 1.0f);
+          applyFloat("qualityGuardDarkLumaThreshold",
+                     &conditionerConfig.qualityGuardDarkLumaThreshold, 0.0f, 256.0f);
+          applyBool("enableDarkChromaStabilization",
+                    &conditionerConfig.enableDarkChromaStabilization);
+          applyFloat("darkChromaStabilizationStrength",
+                     &conditionerConfig.darkChromaStabilizationStrength, 0.0f, 1.0f);
+          applyFloat("darkChromaLumaThreshold",
+                     &conditionerConfig.darkChromaLumaThreshold, 0.0f, 256.0f);
+          applyFloat("darkChromaMaxAdjustment",
+                     &conditionerConfig.darkChromaMaxAdjustment, 0.0f, 512.0f);
+          applyBool("enableResidualShrink", &conditionerConfig.enableResidualShrink);
+          applyFloat("residualShrinkStrength",
+                     &conditionerConfig.residualShrinkStrength, 0.0f, 1.0f);
+          applyFloat("residualShrinkSigmaMul",
+                     &conditionerConfig.residualShrinkSigmaMul, 0.1f, 4.0f);
+          applyFloat("residualShrinkMaxAdjustment",
+                     &conditionerConfig.residualShrinkMaxAdjustment, 0.0f, 256.0f);
+          applyBool("enableResidualQuantileAdaptation",
+                    &conditionerConfig.enableResidualQuantileAdaptation);
+          applyFloat("residualQuantileP50Scale",
+                     &conditionerConfig.residualQuantileP50Scale, 0.5f, 3.0f);
+          applyFloat("residualQuantileSpanInfluence",
+                     &conditionerConfig.residualQuantileSpanInfluence, 0.0f, 2.0f);
+          applyBool("enableInputShaperMode",
+                    &conditionerConfig.enableInputShaperMode);
+          applyFloat("inputShaperStrengthScale",
+                     &conditionerConfig.inputShaperStrengthScale, 0.3f, 1.0f);
+          applyFloat("inputShaperMinIsoForPostPass",
+                     &conditionerConfig.inputShaperMinIsoForPostPass, 0.0f, 6400.0f);
+          applyFloat("inputShaperEdgeHardThreshold",
+                     &conditionerConfig.inputShaperEdgeHardThreshold, 16.0f, 1024.0f);
+          applyFloat("inputShaperMaxPostPassRewriteRatio",
+                     &conditionerConfig.inputShaperMaxPostPassRewriteRatio, 0.001f, 0.10f);
+          applyFloat("inputShaperMaxPostPassEdgeLoss",
+                     &conditionerConfig.inputShaperMaxPostPassEdgeLoss, 0.01f, 0.50f);
+          applyBool("inputShaperLightRefFrames",
+                    &conditionerConfig.inputShaperLightRefFrames);
+          applyBool("inputShaperDisablePersistentDefectMap",
+                    &conditionerConfig.inputShaperDisablePersistentDefectMap);
+          applyBool("inputShaperBaseFastPath",
+                    &conditionerConfig.inputShaperBaseFastPath);
+          applyBool("inputShaperBaseEnableBlackLevelResidual",
+                    &conditionerConfig.inputShaperBaseEnableBlackLevelResidual);
+          applyBool("inputShaperBaseEnableRowColumn",
+                    &conditionerConfig.inputShaperBaseEnableRowColumn);
+          applyBool("inputShaperBaseEnableHotPixel",
+                    &conditionerConfig.inputShaperBaseEnableHotPixel);
+          applyBool("enableIsoExposureGate",
+                    &conditionerConfig.enableIsoExposureGate);
+          applyFloat("isoExposureGateMinIso",
+                     &conditionerConfig.isoExposureGateMinIso, 0.0f, 12800.0f);
+          applyFloat("isoExposureGateMinExposureMs",
+                     &conditionerConfig.isoExposureGateMinExposureMs, 0.0f,
+                     1000.0f);
+          applyBool("isoExposureGateUseAnd",
+                    &conditionerConfig.isoExposureGateUseAnd);
+          applyInt("debugDumpMaxFrames",
+                   &conditionerConfig.debugDumpMaxFrames, 0, 256);
+          applyInt("debugDumpFrameStride",
+                   &conditionerConfig.debugDumpFrameStride, 1, 64);
+          applyBool("debugDumpPgm", &conditionerConfig.debugDumpPgm);
+          applyBool("debugDumpRaw", &conditionerConfig.debugDumpRaw);
+        }
+      }
+      if (conditionerConfig.highTextureRatioThreshold <=
+          conditionerConfig.lowTextureRatioThreshold) {
+        conditionerConfig.highTextureRatioThreshold =
+            conditionerConfig.lowTextureRatioThreshold + 0.05f;
+      }
+      if (propRawCondTuningLog > 0) {
+        MY_LOGI(
+            "%s RawConditioner tuning: enable=%d loaded=%d path=%s "
+            "dump=%d dumpDir=%s textureAware=%d lowTexTh=%.3f "
+            "highTexTh=%.3f darkLowScale=%.3f edgeBoost=%.3f "
+            "chromaRatio=%d sceneGrade=%d persistentDefect=%d qualityGuard=%d "
+            "boundaryGuard=%d darkChromaStab=%d residualShrink=%d "
+            "rowCol=%d blackRes=%d gainNorm=%d hfSup=%d hotPixel=%d "
+            "temporal=%d quantileAdapt=%d shaper=%d lightRef=%d "
+            "shaperNoPersistent=%d baseFast=%d baseBL=%d baseRC=%d baseHP=%d "
+            "isoGate=%d gateIso=%.1f gateExpMs=%.2f gateAnd=%d "
+            "hotIsoOnly=%d hotIso=%.1f hotExpMs=%.2f hotAnd=%d hpThreads=%d hpRowBlock=%d "
+            "dumpMax=%d dumpStride=%d dumpPgm=%d dumpRaw=%d",
+            kCoupledCoreTag, propRawCondTuningEnable > 0 ? 1 : 0,
+            loadedTuning ? 1 : 0,
+            loadedTuning ? loadedTuningPath.c_str() : "<none>",
+            conditionerConfig.enableDebugDump ? 1 : 0,
+            conditionerConfig.debugDumpDir.c_str(),
+            conditionerConfig.enableTextureAwareControl ? 1 : 0,
+            conditionerConfig.lowTextureRatioThreshold,
+            conditionerConfig.highTextureRatioThreshold,
+            conditionerConfig.lowTextureDarkStrengthScale,
+            conditionerConfig.highTextureEdgeProtectBoost,
+            conditionerConfig.enableLocalChromaRatioConstraint ? 1 : 0,
+            conditionerConfig.enableTileSceneGrading ? 1 : 0,
+            conditionerConfig.enablePersistentDefectMap ? 1 : 0,
+            conditionerConfig.enableQualityGuard ? 1 : 0,
+            conditionerConfig.enableBoundaryGuard ? 1 : 0,
+            conditionerConfig.enableDarkChromaStabilization ? 1 : 0,
+            conditionerConfig.enableResidualShrink ? 1 : 0,
+            conditionerConfig.enableRowColumnCorrection ? 1 : 0,
+            conditionerConfig.enableBlackLevelResidualCorrection ? 1 : 0,
+            conditionerConfig.enableGainAwareNormalization ? 1 : 0,
+            conditionerConfig.enableHighFrequencySuppression ? 1 : 0,
+            conditionerConfig.enableHotPixelRepair ? 1 : 0,
+            conditionerConfig.enableTemporalConsistency ? 1 : 0,
+            conditionerConfig.enableResidualQuantileAdaptation ? 1 : 0,
+            conditionerConfig.enableInputShaperMode ? 1 : 0,
+            conditionerConfig.inputShaperLightRefFrames ? 1 : 0,
+            conditionerConfig.inputShaperDisablePersistentDefectMap ? 1 : 0,
+            conditionerConfig.inputShaperBaseFastPath ? 1 : 0,
+            conditionerConfig.inputShaperBaseEnableBlackLevelResidual ? 1 : 0,
+            conditionerConfig.inputShaperBaseEnableRowColumn ? 1 : 0,
+            conditionerConfig.inputShaperBaseEnableHotPixel ? 1 : 0,
+            conditionerConfig.enableIsoExposureGate ? 1 : 0,
+            conditionerConfig.isoExposureGateMinIso,
+            conditionerConfig.isoExposureGateMinExposureMs,
+            conditionerConfig.isoExposureGateUseAnd ? 1 : 0,
+            conditionerConfig.enableHotPixelHighIsoOnly ? 1 : 0,
+            conditionerConfig.hotPixelMinIso,
+            conditionerConfig.hotPixelMinExposureMs,
+            conditionerConfig.hotPixelGateUseAnd ? 1 : 0,
+            conditionerConfig.hotPixelRepairMaxThreads,
+            conditionerConfig.hotPixelRepairRowBlock,
+            conditionerConfig.debugDumpMaxFrames,
+            conditionerConfig.debugDumpFrameStride,
+            conditionerConfig.debugDumpPgm ? 1 : 0,
+            conditionerConfig.debugDumpRaw ? 1 : 0);
+      }
+
+      Precond::RunInput condInput;
+      condInput.frames = input.frames;
+      Precond::RawConditioner conditioner(conditionerConfig);
+      Precond::RunOutput condOutput = conditioner.run(condInput);
+
+      if (condOutput.conditionedFrames.size() == input.frames.size()) {
+        int totalRepairedHotPixel = 0;
+        int totalSuppressedHf = 0;
+        double sumBlackResidual = 0.0;
+        double sumRewriteRatio = 0.0;
+        double sumStrongRewriteRatio = 0.0;
+        double sumTileNoise = 0.0;
+        double sumSigma0 = 0.0;
+        double sumSigma1 = 0.0;
+        double sumSigma2 = 0.0;
+        double sumSigma3 = 0.0;
+        double sumDarkChromaBefore = 0.0;
+        double sumDarkChromaAfter = 0.0;
+        double sumEdgeLoss = 0.0;
+        double sumQualityGuardBlend = 0.0;
+        int totalDarkChromaStab = 0;
+        int totalResidualShrink = 0;
+        double sumBoundaryGuardScale = 0.0;
+        double sumResidualP50 = 0.0;
+        double sumResidualP90 = 0.0;
+        double sumTemporalDarkScale = 0.0;
+        double sumTemporalResidualScale = 0.0;
+        int totalPostPassFallback = 0;
+        double sumPostPassRewriteRatio = 0.0;
+        double sumHotPixelThreads = 0.0;
+        double sumFrameIso = 0.0;
+        double sumFrameExposureMs = 0.0;
+        int totalRawCondGatePassed = 0;
+        int totalHotPixelGatePassed = 0;
+        for (size_t i = 0; i < input.frames.size(); ++i) {
+          input.frames[i].raw = std::move(condOutput.conditionedFrames[i]);
+          if (i < condOutput.debugStats.size()) {
+            totalRepairedHotPixel += condOutput.debugStats[i].repairedHotPixels;
+            totalSuppressedHf += condOutput.debugStats[i].suppressedHighFrequencyPixels;
+            sumBlackResidual += condOutput.debugStats[i].estimatedBlackResidual;
+            sumRewriteRatio += condOutput.debugStats[i].rewriteRatio;
+            sumStrongRewriteRatio += condOutput.debugStats[i].strongRewriteRatio;
+            sumTileNoise += condOutput.debugStats[i].tileNoise;
+            sumSigma0 += condOutput.debugStats[i].channelSigma[0];
+            sumSigma1 += condOutput.debugStats[i].channelSigma[1];
+            sumSigma2 += condOutput.debugStats[i].channelSigma[2];
+            sumSigma3 += condOutput.debugStats[i].channelSigma[3];
+            sumDarkChromaBefore += condOutput.debugStats[i].darkChromaBefore;
+            sumDarkChromaAfter += condOutput.debugStats[i].darkChromaAfter;
+            sumEdgeLoss += condOutput.debugStats[i].edgeLossRatio;
+            sumQualityGuardBlend += condOutput.debugStats[i].qualityGuardBlendBack;
+            totalDarkChromaStab +=
+                condOutput.debugStats[i].darkChromaStabilizedPixels;
+            totalResidualShrink +=
+                condOutput.debugStats[i].residualShrinkPixels;
+            sumBoundaryGuardScale +=
+                condOutput.debugStats[i].boundaryGuardAvgScale;
+            sumResidualP50 += condOutput.debugStats[i].residualQuantileP50;
+            sumResidualP90 += condOutput.debugStats[i].residualQuantileP90;
+            sumTemporalDarkScale +=
+                condOutput.debugStats[i].temporalDarkChromaScale;
+            sumTemporalResidualScale +=
+                condOutput.debugStats[i].temporalResidualScale;
+            totalPostPassFallback +=
+                condOutput.debugStats[i].postPassFallbackCount;
+            sumPostPassRewriteRatio +=
+                condOutput.debugStats[i].postPassRewriteRatio;
+            sumHotPixelThreads += condOutput.debugStats[i].hotPixelThreadCount;
+            sumFrameIso += condOutput.debugStats[i].frameIso;
+            sumFrameExposureMs += condOutput.debugStats[i].frameExposureMs;
+            totalRawCondGatePassed += condOutput.debugStats[i].rawCondGatePassed;
+            totalHotPixelGatePassed += condOutput.debugStats[i].hotPixelGatePassed;
+          }
+        }
+        const double denom = input.frames.empty() ? 1.0 : input.frames.size();
+        const double avgBlackResidual = sumBlackResidual / denom;
+        const double avgRewriteRatio = sumRewriteRatio / denom;
+        const double avgStrongRewriteRatio = sumStrongRewriteRatio / denom;
+        const double avgTileNoise = sumTileNoise / denom;
+        const double avgSigma0 = sumSigma0 / denom;
+        const double avgSigma1 = sumSigma1 / denom;
+        const double avgSigma2 = sumSigma2 / denom;
+        const double avgSigma3 = sumSigma3 / denom;
+        const double avgDarkChromaBefore = sumDarkChromaBefore / denom;
+        const double avgDarkChromaAfter = sumDarkChromaAfter / denom;
+        const double avgEdgeLoss = sumEdgeLoss / denom;
+        const double avgQualityGuardBlend = sumQualityGuardBlend / denom;
+        const double avgBoundaryGuardScale = sumBoundaryGuardScale / denom;
+        const double avgResidualP50 = sumResidualP50 / denom;
+        const double avgResidualP90 = sumResidualP90 / denom;
+        const double avgTemporalDarkScale = sumTemporalDarkScale / denom;
+        const double avgTemporalResidualScale = sumTemporalResidualScale / denom;
+        const double avgPostPassRewriteRatio = sumPostPassRewriteRatio / denom;
+        const double avgHotPixelThreads = sumHotPixelThreads / denom;
+        const double avgFrameIso = sumFrameIso / denom;
+        const double avgFrameExposureMs = sumFrameExposureMs / denom;
+        const double rawCondGatePassRatio =
+            static_cast<double>(totalRawCondGatePassed) / denom;
+        const double hotPixelGatePassRatio =
+            static_cast<double>(totalHotPixelGatePassed) / denom;
+        MY_LOGI(
+            "%s RawConditioner applied: frames=%zu repairedHot=%d "
+            "suppressedHF=%d avgBlackResidual=%.3f rewriteRatio=%.5f "
+            "strongRewriteRatio=%.5f channelSigma=(%.3f,%.3f,%.3f,%.3f) "
+            "tileNoise=%.3f darkChroma(before/after)=%.3f/%.3f "
+            "edgeLoss=%.3f qualityGuardBlend=%.3f darkChromaStab=%d "
+            "residualShrink=%d boundaryScale=%.3f residualP50/P90=%.3f/%.3f "
+            "temporalScale(dark/res)=%.3f/%.3f postPassRewrite=%.4f "
+            "postPassFallback=%d gate(raw/hot)=%.3f/%.3f "
+            "avgIso=%.1f avgExpMs=%.2f hpThreads=%.2f dump=%d",
+            kCoupledCoreTag, input.frames.size(), totalRepairedHotPixel,
+            totalSuppressedHf, avgBlackResidual, avgRewriteRatio,
+            avgStrongRewriteRatio, avgSigma0, avgSigma1, avgSigma2, avgSigma3,
+            avgTileNoise, avgDarkChromaBefore, avgDarkChromaAfter, avgEdgeLoss,
+            avgQualityGuardBlend, totalDarkChromaStab, totalResidualShrink,
+            avgBoundaryGuardScale, avgResidualP50, avgResidualP90,
+            avgTemporalDarkScale, avgTemporalResidualScale,
+            avgPostPassRewriteRatio, totalPostPassFallback,
+            rawCondGatePassRatio, hotPixelGatePassRatio, avgFrameIso,
+            avgFrameExposureMs, avgHotPixelThreads,
+            propRawCondDump > 0 ? 1 : 0);
+      } else {
+        MY_LOGW(
+            "%s RawConditioner output mismatch, bypass conditioner "
+            "(in=%zu out=%zu)",
+            kCoupledCoreTag, input.frames.size(), condOutput.conditionedFrames.size());
+      }
+    } else {
+      MY_LOGI(
+          "%s RawConditioner bypass: codeEnable=%d propEnable=%d",
+          kCoupledCoreTag, mEnableRawConditionerCodeSwitch ? 1 : 0,
+          propRawCondEnable > 0 ? 1 : 0);
+    }
+#else
+    MY_LOGI("%s RawConditioner is not available in this build", kCoupledCoreTag);
+#endif
+
+    Coupled::EngineConfig config;
+    const MBOOL hasAlgoPropOverride = (propMfnrAlgoEnable >= 0) ? MTRUE : MFALSE;
+    const MBOOL effectiveAlgoEnable =
+        hasAlgoPropOverride ? (propMfnrAlgoEnable > 0 ? MTRUE : MFALSE)
+                            : mEnableCoupledAlgoCodeSwitch;
+    config.platform.enableMFNRAlgo = (effectiveAlgoEnable == MTRUE);
+    // Resolve enable switch in platform (MFNRImpl) to avoid unstable getprop
+    // behavior from lite side in camera service processes.
+    config.platform.enablePropertySwitch = false;
+    config.platform.enablePropertyKey.clear();
+    config.platform.targetFrameCount = std::max<int>(
+        1,
+        std::min<int>(std::max<int>(1, propTargetFrameCount),
+                      static_cast<int>(input.frames.size())));
+    const int minSelectedFrameCount = std::max<int>(
+        1,
+        std::min<int>(
+            std::max<int>(1, propMinSelectedCount),
+            std::min<int>(config.platform.targetFrameCount,
+                          static_cast<int>(requestIndexMap.size()))));
+    config.platform.forceMfbMfll = true;
+    config.platform.requirePureRaw = true;
+    config.platform.requireRrzo = true;
+    config.platform.enableDebugDump = (propDump > 0);
+    config.platform.enableDebugDumpProperty = true;
+    config.platform.debugDumpPropertyKey = "vendor.debug.mfnralgo.dump";
+    config.platform.dumpAlignedRaw = (propDumpAligned > 0);
+    config.platform.debugDumpDir = "/data/vendor/camera_dump/mfnralgo";
+
+    config.alignment.pyramidLevels = std::max<int>(1, propPyramidLevels);
+    config.alignment.searchRadius = std::max<int>(1, propSearchRadius);
+    config.alignment.patchRadius = std::max<int>(1, propPatchRadius);
+    config.alignment.sampleStep = std::max<int>(1, propSampleStep);
+    config.alignment.motionSampleStep = std::max<int>(1, propMotionSampleStep);
+
+    config.motion.diffThreshold = std::max<float>(1.0f, static_cast<float>(propDiffThreshold));
+    config.motion.motionThreshold = std::max(
+        0.01f, std::min(1.0f, static_cast<float>(propMotionThX1000) / 1000.0f));
+    config.motion.confidenceFloor = std::max(
+        0.0f, std::min(1.0f, static_cast<float>(propConfidenceFloorX1000) / 1000.0f));
+    config.motion.motionTileSize = std::max<int>(16, propMotionTileSize);
+    config.motion.motionHardRejectP90 = std::max(
+        0.10f, std::min(1.0f, static_cast<float>(propMotionHardRejectP90X1000) / 1000.0f));
+    config.motion.severeSaturationRatio = std::max(
+        0.01f, std::min(1.0f, static_cast<float>(propSevereSaturationX1000) / 1000.0f));
+    config.motion.minQualityScore =
+        std::max(-2.0f, std::min(2.0f, static_cast<float>(propMinQualityScoreX1000) / 1000.0f));
+    config.motion.minQualitySoftFloor =
+        std::max(-2.0f, std::min(2.0f, static_cast<float>(propMinQualitySoftFloorX1000) / 1000.0f));
+    config.motion.minQualityRelaxMargin =
+        std::max(0.0f, std::min(2.0f, static_cast<float>(propMinQualityRelaxMarginX1000) / 1000.0f));
+    if (config.motion.minQualitySoftFloor > config.motion.minQualityScore) {
+      config.motion.minQualitySoftFloor = config.motion.minQualityScore;
+    }
+    config.motion.scoreWeightConfidence =
+        std::max(0.0f, std::min(4.0f, static_cast<float>(propScoreWeightConfX1000) / 1000.0f));
+    config.motion.scoreWeightMotion =
+        std::max(0.0f, std::min(4.0f, static_cast<float>(propScoreWeightMotionX1000) / 1000.0f));
+    config.motion.scoreWeightBlur =
+        std::max(0.0f, std::min(4.0f, static_cast<float>(propScoreWeightBlurX1000) / 1000.0f));
+    config.motion.scoreWeightExposureDiff =
+        std::max(0.0f, std::min(4.0f, static_cast<float>(propScoreWeightExposureX1000) / 1000.0f));
+    config.motion.scoreWeightSaturation =
+        std::max(0.0f, std::min(4.0f, static_cast<float>(propScoreWeightSaturationX1000) / 1000.0f));
+    config.motion.scoreWeightPrior =
+        std::max(0.0f, std::min(4.0f, static_cast<float>(propScoreWeightPriorX1000) / 1000.0f));
+    config.motion.enableDynamicTarget = (propEnableDynamicTarget > 0);
+    config.motion.dynamicLowLightIso = std::max(100, propDynamicLowLightIso);
+    config.motion.dynamicLowLightExposureNs = std::max(1000000, propDynamicLowLightExposureNs);
+    config.motion.dynamicHighMotionP90 = std::max(
+        0.05f, std::min(1.0f, static_cast<float>(propDynamicHighMotionP90X1000) / 1000.0f));
+    config.motion.dynamicVeryHighMotionP90 = std::max(
+        config.motion.dynamicHighMotionP90,
+        std::min(1.0f, static_cast<float>(propDynamicVeryHighMotionP90X1000) / 1000.0f));
+    config.motion.dynamicNightTargetMin = std::max<int>(1, propDynamicNightTargetMin);
+    config.motion.dynamicNightTargetMax = std::max<int>(
+        config.motion.dynamicNightTargetMin, propDynamicNightTargetMax);
+    config.motion.dynamicHighMotionTarget = std::max<int>(1, propDynamicHighMotionTarget);
+    config.motion.dynamicVeryHighMotionTarget = std::max<int>(1, propDynamicVeryHighMotionTarget);
+
+    MY_LOGI(
+        "%s run MFNRAlgo start: sensorId=%d key=%d req=%zu validFrames=%zu "
+        "codeEnable=%d propOverride=%d propValue=%d dump=%d targetCount=%d minSelected=%d "
+        "motionTh=%.3f confFloor=%.3f minQ=%.3f softFloor=%.3f relax=%.3f "
+        "w(conf/motion/blur/exp/sat/prior)=%.3f/%.3f/%.3f/%.3f/%.3f/%.3f dynTarget=%d",
+        kCoupledCoreTag, sensorId, processUniqueKey, requests.size(),
+        input.frames.size(), config.platform.enableMFNRAlgo ? 1 : 0,
+        hasAlgoPropOverride ? 1 : 0,
+        hasAlgoPropOverride ? propMfnrAlgoEnable : -1,
+        propDump > 0 ? 1 : 0,
+        config.platform.targetFrameCount, minSelectedFrameCount,
+        config.motion.motionThreshold, config.motion.confidenceFloor,
+        config.motion.minQualityScore, config.motion.minQualitySoftFloor,
+        config.motion.minQualityRelaxMargin, config.motion.scoreWeightConfidence,
+        config.motion.scoreWeightMotion, config.motion.scoreWeightBlur,
+        config.motion.scoreWeightExposureDiff, config.motion.scoreWeightSaturation,
+        config.motion.scoreWeightPrior, config.motion.enableDynamicTarget ? 1 : 0);
+
+    Coupled::MFNRAlgo algo(config);
+    Coupled::RunOutput output = algo.run(input);
+
+    int selectedFrames = 0;
+    double sumAbsDx = 0.0;
+    double sumAbsDy = 0.0;
+    double sumConf = 0.0;
+    double sumMotionRatio = 0.0;
+
+    for (size_t i = 0; i < output.platform.frameDecisions.size(); ++i) {
+      const Coupled::FrameDecision& decision = output.platform.frameDecisions[i];
+      if (!decision.selected || decision.isBase) {
+        continue;
+      }
+      ++selectedFrames;
+      if (i < output.alignments.size()) {
+        const Coupled::AlignmentResult& align = output.alignments[i];
+        sumAbsDx += std::abs(align.dx);
+        sumAbsDy += std::abs(align.dy);
+        sumConf += align.confidence;
+      }
+      if (i < output.motionScorePerFrame.size()) {
+        sumMotionRatio += output.motionScorePerFrame[i];
+      }
+    }
+
+    const double avgAbsDx = (selectedFrames > 0) ? (sumAbsDx / selectedFrames) : 0.0;
+    const double avgAbsDy = (selectedFrames > 0) ? (sumAbsDy / selectedFrames) : 0.0;
+    const double avgConf = (selectedFrames > 0) ? (sumConf / selectedFrames) : 0.0;
+    const double avgMotionRatio =
+        (selectedFrames > 0) ? (sumMotionRatio / selectedFrames) : 0.0;
+
+    MY_LOGI(
+        "%s run MFNRAlgo done: selected=%d/%zu platformSelected=%d base=%d",
+        kCoupledCoreTag, selectedFrames, output.platform.frameDecisions.size(),
+        output.platform.selectedFrameCount, output.platform.baseFrameIndex);
+    MY_LOGI(
+        "%s tile-motion stats(lite-fallback): selectedFrames=%d avgAbsDx=%.3f "
+        "avgAbsDy=%.3f avgConf=%.3f avgMotionRatio=%.3f",
+        kCoupledCoreTag, selectedFrames, avgAbsDx, avgAbsDy, avgConf,
+        avgMotionRatio);
+
+    if (selectedOrder != nullptr) {
+      vector<std::pair<int, size_t>> candidates;
+      struct FallbackCandidate {
+        size_t requestIndex = 0;
+        float score = -9999.0f;
+        float confidence = 0.0f;
+        float motionRatio = 1.0f;
+        MBOOL alignValid = MFALSE;
+        MBOOL hardRejected = MFALSE;
+        std::string rejectReason;
+      };
+      vector<FallbackCandidate> fallbackCandidates;
+      for (size_t i = 0; i < output.platform.frameDecisions.size(); ++i) {
+        if (i >= requestIndexMap.size()) {
+          continue;
+        }
+        const Coupled::FrameDecision& decision = output.platform.frameDecisions[i];
+        if (!decision.isBase) {
+          FallbackCandidate fallback;
+          fallback.requestIndex = requestIndexMap[i];
+          fallback.confidence = decision.confidence;
+          fallback.motionRatio = decision.motionRatio;
+          fallback.score = decision.score;
+          fallback.hardRejected = decision.hardRejected ? MTRUE : MFALSE;
+          fallback.rejectReason = decision.rejectReason;
+          if (i < output.alignments.size()) {
+            fallback.alignValid = output.alignments[i].valid ? MTRUE : MFALSE;
+            if (!output.alignments[i].valid) {
+              fallback.score -= 2.0f;
+            }
+          }
+          if (!decision.selected) {
+            fallbackCandidates.push_back(fallback);
+          }
+        }
+
+        if (!decision.selected) {
+          continue;
+        }
+        int order = decision.blendOrder;
+        if (order < 0) {
+          order = decision.isBase ? 0 : (10000 + static_cast<int>(i));
+        }
+        candidates.push_back(std::make_pair(order, requestIndexMap[i]));
+      }
+
+      std::sort(candidates.begin(), candidates.end(),
+                [](const std::pair<int, size_t>& lhs,
+                   const std::pair<int, size_t>& rhs) {
+                  if (lhs.first != rhs.first) {
+                    return lhs.first < rhs.first;
+                  }
+                  return lhs.second < rhs.second;
+                });
+
+      vector<MBOOL> selectedRequestFlags(requests.size(), MFALSE);
+      for (size_t i = 0; i < candidates.size(); ++i) {
+        if (candidates[i].second >= requests.size()) {
+          continue;
+        }
+        if (selectedRequestFlags[candidates[i].second]) {
+          continue;
+        }
+        selectedOrder->push_back(candidates[i].second);
+        selectedRequestFlags[candidates[i].second] = MTRUE;
+      }
+
+      std::sort(fallbackCandidates.begin(), fallbackCandidates.end(),
+                [](const FallbackCandidate& lhs, const FallbackCandidate& rhs) {
+                  if (lhs.score != rhs.score) {
+                    return lhs.score > rhs.score;
+                  }
+                  if (lhs.confidence != rhs.confidence) {
+                    return lhs.confidence > rhs.confidence;
+                  }
+                  if (lhs.motionRatio != rhs.motionRatio) {
+                    return lhs.motionRatio < rhs.motionRatio;
+                  }
+                  return lhs.requestIndex < rhs.requestIndex;
+                });
+
+      const size_t beforeMinEnforceSize = selectedOrder->size();
+      const float fallbackScoreFloor = std::max(
+          config.motion.minQualitySoftFloor,
+          config.motion.minQualityScore - config.motion.minQualityRelaxMargin);
+      if (selectedOrder->size() < static_cast<size_t>(minSelectedFrameCount)) {
+        for (size_t i = 0;
+             i < fallbackCandidates.size() &&
+             selectedOrder->size() < static_cast<size_t>(minSelectedFrameCount);
+             ++i) {
+          const FallbackCandidate& fallback = fallbackCandidates[i];
+          if (fallback.requestIndex >= requests.size()) {
+            continue;
+          }
+          if (selectedRequestFlags[fallback.requestIndex]) {
+            continue;
+          }
+          if (fallback.hardRejected) {
+            MY_LOGW(
+                "%s coupled min-selected skip hard-reject frame: reqIdx=%zu "
+                "score=%.4f reason=%s",
+                kCoupledCoreTag, fallback.requestIndex, fallback.score,
+                fallback.rejectReason.c_str());
+            continue;
+          }
+          if (fallback.score < fallbackScoreFloor) {
+            MY_LOGW(
+                "%s coupled min-selected skip low-quality frame: reqIdx=%zu "
+                "score=%.4f floor=%.4f reason=%s",
+                kCoupledCoreTag, fallback.requestIndex, fallback.score,
+                fallbackScoreFloor, fallback.rejectReason.c_str());
+            continue;
+          }
+          selectedOrder->push_back(fallback.requestIndex);
+          selectedRequestFlags[fallback.requestIndex] = MTRUE;
+          MY_LOGW(
+              "%s coupled min-selected add frame: reqIdx=%zu score=%.4f "
+              "conf=%.4f motion=%.4f alignValid=%d reason=%s",
+              kCoupledCoreTag, fallback.requestIndex, fallback.score,
+              fallback.confidence, fallback.motionRatio,
+              fallback.alignValid ? 1 : 0, fallback.rejectReason.c_str());
+        }
+      }
+
+      if (selectedOrder->size() < static_cast<size_t>(minSelectedFrameCount)) {
+        MY_LOGW(
+            "%s coupled min-selected unmet: current=%zu minRequired=%d "
+            "validConverted=%zu",
+            kCoupledCoreTag, selectedOrder->size(), minSelectedFrameCount,
+            requestIndexMap.size());
+      } else if (selectedOrder->size() > beforeMinEnforceSize) {
+        MY_LOGW(
+            "%s coupled min-selected enforced: before=%zu after=%zu minRequired=%d",
+            kCoupledCoreTag, beforeMinEnforceSize, selectedOrder->size(),
+            minSelectedFrameCount);
+      }
+
+      // Stability guard:
+      // When MFNRAlgo-lite reports fewer than 2 platform-selected frames,
+      // fallback to platform default MFNR inputs instead of forcing a 1-frame
+      // coupled order that can destabilize the final path.
+      if (output.platform.selectedFrameCount < 2) {
+        MY_LOGW(
+            "%s coupled fallback to platform default: platformSelected=%d "
+            "(<2), ignore coupled-selected order(size=%zu)",
+            kCoupledCoreTag, output.platform.selectedFrameCount,
+            selectedOrder->size());
+        selectedOrder->clear();
+      }
+
+      MY_LOGI(
+          "%s coupled selected order size=%zu (requestCount=%zu minRequired=%d)",
+          kCoupledCoreTag, selectedOrder->size(), requests.size(),
+          minSelectedFrameCount);
+    }
+  }
+#endif
+
+ private:
+  // snesor, unique_key
+  unordered_map<MUINT32, MINT32> mUniqueKey;
+  MINT32 mSensorMode;
+  MfllMode mMfbMode;
+  MrpMode mMrpMode;
+  MINT32 mRealIso;
+  MINT32 mShutterTime;
+  MBOOL mZSDMode;
+  MBOOL mFlashOn;
+  MSize mYuvAlign;
+  MSize mQYuvAlign;
+  MSize mMYuvAlign;
+  MINT64 mRecommendedKey;
+  MINT32 mMaxFrame;
+  MINT32 mEnableEisCrop;
+  bool mEnableCoupledAlgoCodeSwitch = true;
+  bool mEnableRawConditionerCodeSwitch = true;
+
+  vector<RequestPtr> mvRequests;
+  std::mutex mShotInfoMx;  // protect MFNRShotInfo
+  std::mutex mProcessMx;   // protect process()
+  std::shared_future<void> m_futureExe;
+  mutable std::mutex m_futureExeMx;
+
+  // sensor, unique_key, ShontInfo instance
+  unordered_map<MUINT32,
+    unordered_map<MUINT32, shared_ptr<MFNRShotInfo>>> mShots;
+  shared_ptr<IMFNRCapability> mCapability;
+  shared_ptr<MFNRMonitor> mMonitor;
+
+  // req, multiframe_uniquekey
+  unordered_map<MINT32, MINT32> mReqRecorder;
+  shared_ptr<IMFNRBufferManager> mBufferManager;
+
+  RequestCallbackPtr m_callbackprt;
+
+  NSCam::TuningUtils::INdd* mNdd;
+  shared_ptr<NSCam::TuningUtils::IOdtUtils> mOdt;
+};
+
+REGISTER_PLUGIN_PROVIDER(MultiFrame, MFNRProviderImpl);

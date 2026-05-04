@@ -1,0 +1,8 @@
+#define LOG_TAG "${sensor_name}"
+
+#include "camera_custom_sensor.h"
+#include "image_sensor.h"
+#include "camera_info_${sensor_name}.h"
+#include "camera_custom_flicker_para.h"
+#include "mtkcam-interfaces/utils/std/ULog.h"
+

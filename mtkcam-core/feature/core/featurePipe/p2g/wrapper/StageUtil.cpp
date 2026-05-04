@@ -1,0 +1,342 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2020. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#define CUST_STAGE_READY 1
+
+#if CUST_STAGE_READY
+#include <mtkcam-core/feature/utils/ISPStageMapping.h>
+#endif  // CUST_STAGE_READY
+
+#include <p2g/wrapper/StageUtil.h>
+
+#include "../DebugControl.h"
+#define PIPE_CLASS_TAG "StageUtil"
+#define PIPE_TRACE TRACE_STAGE_UTIL
+#include "fpipe/PipeLog.h"
+CAM_ULOG_DECLARE_MODULE_ID(MOD_P2G_P2GMGR);
+
+namespace NSCam {
+namespace NSCamFeature {
+namespace NSFeaturePipe {
+namespace P2G {
+namespace StageUtil {
+
+bool isValid(uint32_t stage) {
+  return stage != INVALID;
+}
+
+#if !CUST_STAGE_READY
+
+uint32_t toISPStage(PEU::Stage stage) {
+  return INVALID;
+}
+
+uint32_t toISPStage(PEU::Stage stage, const PEU::HWInfo& hwInfo) {
+  return INVALID;
+}
+
+uint32_t toISPAction(TuningType type) {
+  return INVALID;
+}
+
+uint8_t isBS(PEU::Stage stage) {
+  return INVALID;
+}
+
+#else  // CUST_STAGE_READY
+
+ISPStageMapping::P2Stage mapToCust(PEU::Stage stage) {
+#pragma push_macro("CASE")
+#define CASE(from, to) case from: return ISPStageMapping::to;
+  switch (stage) {
+    CASE(HW_DS_3rd, S_DS_3rd);
+    CASE(HW_DS_3rd_RAW, S_DS_3rd_RAW);
+    CASE(HW_DS_F1_IN, S_DS_F1);
+    CASE(HW_WPE_ME_L0, S_WPE_ME_L0);
+    CASE(HW_WPE_DS_ME_L0, S_WPE_DS_ME_L0);
+    CASE(HW_WPE_DS_ME_L0_L1, S_WPE_DS_ME_L0_L1);
+    CASE(HW_DS_ME_L0, S_DS_ME_L0);
+    CASE(HW_DS_ME_L1, S_DS_ME_L1);
+    CASE(HW_DS_PFT_ME_L1, S_DS_PFT_ME_L1);
+    CASE(HW_ME_3PASS_MODE_0, S_ME_3PASS_MODE0);
+    CASE(HW_ME_MM, S_ME_MM);
+    CASE(HW_ME_3PASS_MODE_1, S_ME_3PASS_MODE1);
+    CASE(HW_ME_1PASS, S_ME_1PASS);
+    CASE(HW_ME_1PASS_MODE_3, S_ME_1PASS_MODE_3);
+    CASE(HW_ME_BATCH, S_ME_BATCH);
+    CASE(HW_ME_BATCH_MODE_3, S_ME_BATCH_MODE_3);
+    CASE(HW_DS_HWMVP, S_DS_HWMVP);
+    CASE(HW_WPE_DS_CUR_F1, S_WPE_DS_CUR_F1);
+    CASE(HW_DS_CUR_F1, S_DS_CUR_F1);
+    CASE(HW_DS_CUR_F4, S_DS_CUR_F4);
+    CASE(HW_DS_PRE_F1, S_WPE_DS_PRE_F1);
+    CASE(HW_DS_PRE_F4, S_DS_PRE_F4);
+    CASE(HW_DS_PRE_VBI, S_DS_PRE_VBI);
+    CASE(HW_DS_CONF5, S_CONF_DS);
+    CASE(HW_DS_CONF4, S_CONF_DS);
+    CASE(HW_DS_CONF3, S_CONF_DS);
+    CASE(HW_DS_CONF2, S_CONF_DS);
+    CASE(HW_DS_CONF1, S_CONF_DS);
+    CASE(HW_DS_CONF0, S_CONF_DS);
+    CASE(HW_WPE_W_F5, S_WPE_WEIGHT);
+    CASE(HW_WPE_W_F4, S_WPE_WEIGHT);
+    CASE(HW_WPE_W_F3, S_WPE_WEIGHT);
+    CASE(HW_WPE_W_F2, S_WPE_WEIGHT);
+    CASE(HW_WPE_W_F1, S_WPE_WEIGHT);
+    CASE(HW_WPE_W_F0, S_WPE_WEIGHT);
+    CASE(HW_WPE_NRX_F1, S_WPE_NRX_F1);
+    CASE(HW_WPE_AISEG, S_WPE_AISEG);
+    CASE(HW_DIP_IDI,  S_DIP_IDI);
+    CASE(HW_DIP_F5, S_DIP_REC_5);
+    CASE(HW_DIP_F4, S_DIP_REC_4);
+    CASE(HW_DIP_F3, S_DIP_REC_3);
+    CASE(HW_DIP_F2, S_DIP_REC_2);
+    CASE(HW_DIP_F1, S_DIP_REC_1);
+    CASE(HW_DIP_F1_BOK, S_DIP_REC_1_BOK);
+    CASE(HW_DIP_F1_PFT, S_DIP_REC_1_PFT);
+    CASE(HW_DIP_F1_PFT_BOK, S_DIP_REC_1_PFT_BOK);
+    CASE(HW_DIP_F1_AICOLOR, S_DIP_REC_1_AICOLOR);
+    CASE(HW_DIP_F1_AICOLOR_BOK, S_DIP_REC_1_AICOLOR_BOK);
+    CASE(HW_DIP_F1_PFT_AICOLOR, S_DIP_REC_1_PFT_AICOLOR);
+    CASE(HW_DIP_F1_PFT_AICOLOR_BOK, S_DIP_REC_1_PFT_AICOLOR_BOK);
+    CASE(HW_DIP_B1_BOK, S_DIP_BOK_1_BOK);
+    CASE(HW_WPE_DIP_F0, S_WPE_DIP_REC_0);
+    CASE(HW_WPE_DIP_F0_BOK, S_WPE_DIP_REC_0_BOK);
+    CASE(HW_WPE_PQDIP_F0, S_WPE_PQDIP_REC_0);
+    CASE(HW_WPE_PQDIP_F0_BOK, S_WPE_PQDIP_REC_0_BOK);
+    CASE(HW_WPEX2_DIP_F0, S_WPEX2_DIP_REC_0);
+    CASE(HW_WPEX2_PQDIP_F0, S_WPEX2_PQDIP_REC_0);
+    CASE(HW_WPE_DIP_SS_F0, S_WPE_DIP_SS_REC_0);
+    CASE(HW_WPE_PQDIP_SS_F0, S_WPE_PQDIP_SS_REC_0);
+    CASE(HW_WPEX2_DIP_SS_F0, S_WPEX2_DIP_SS_REC_0);
+    CASE(HW_WPEX2_PQDIP_SS_F0, S_WPEX2_PQDIP_SS_REC_0);
+    CASE(HW_DIP_F5_VLPNR, S_DIP_REC_5_VLPNR);
+    CASE(HW_DIP_F4_VLPNR, S_DIP_REC_4_VLPNR);
+    CASE(HW_DIP_F3_VLPNR, S_DIP_REC_3_VLPNR);
+    CASE(HW_DIP_F2_VLPNR, S_DIP_REC_2_VLPNR);
+    CASE(HW_DIP_F1_VLPNR, S_DIP_REC_1_VLPNR);
+    CASE(HW_DIP_F1_VLPNR_BOK, S_DIP_REC_1_VLPNR_BOK);
+    CASE(HW_DIP_F1_PFT_VLPNR, S_DIP_REC_1_PFT_VLPNR);
+    CASE(HW_DIP_F1_AICOLOR_VLPNR, S_DIP_REC_1_AICOLOR_VLPNR);
+    CASE(HW_DIP_F1_AICOLOR_VLPNR_BOK, S_DIP_REC_1_AICOLOR_VLPNR_BOK);
+    CASE(HW_DIP_F1_PFT_AICOLOR_VLPNR, S_DIP_REC_1_PFT_AICOLOR_VLPNR)
+    CASE(HW_DIP_B1_VLPNR_BOK, S_DIP_BOK_1_VLPNR_BOK)
+    CASE(HW_DIP_F0_VLPNR, S_DIP_REC_0_VLPNR);
+    CASE(HW_DIP_F0_VLPNR_BOK, S_DIP_REC_0_VLPNR_BOK);
+    CASE(HW_PQDIP_F0_VLPNR, S_PQDIP_REC_0_VLPNR);
+    CASE(HW_PQDIP_F0_VLPNR_BOK, S_PQDIP_REC_0_VLPNR_BOK);
+    CASE(HW_WPE_DIP_F0_VLPNR, S_WPE_DIP_REC_0_VLPNR);
+    CASE(HW_WPE_PQDIP_F0_VLPNR, S_WPE_PQDIP_REC_0_VLPNR);
+    CASE(HW_DIP_1_LAYER_DBG, S_DIP_1_LAYER_DEBUG);
+    CASE(HW_PQDIP, S_PQDIP);
+    CASE(HW_WPE_PQDIP, S_WPE_PQDIP);
+    CASE(SW_DS_3rd, S_DS_3rd);
+    CASE(SW_DS_3rd_RAW, S_DS_3rd_RAW);
+    CASE(SW_DS_F1_IN, S_DS_F1);
+    CASE(SW_WPE_ME_L0, S_WPE_ME_L0);
+    CASE(SW_WPE_DS_ME_L0, S_WPE_DS_ME_L0);
+    CASE(SW_WPE_DS_ME_L0_L1, S_WPE_DS_ME_L0_L1);
+    CASE(SW_DS_ME_L0, S_DS_ME_L0);
+    CASE(SW_DS_ME_L1, S_DS_ME_L1);
+    CASE(SW_DS_PFT_ME_L1, S_DS_PFT_ME_L1);
+    CASE(SW_ME_GYRO, S_ME_GYRO);
+    CASE(SW_ME_3PASS_MODE_0, S_ME_3PASS_MODE0);
+    CASE(SW_ME_MM, S_ME_MM);
+    CASE(SW_ME_1PASS, S_ME_1PASS);
+    CASE(SW_ME_1PASS_MODE_3, S_ME_1PASS_MODE_3);
+    CASE(SW_ME_BATCH, S_ME_BATCH);
+    CASE(SW_ME_BATCH_MODE_3, S_ME_BATCH_MODE_3);
+    CASE(SW_ME_FWMVP, S_ME_FWMVP);
+    CASE(SW_WPE_DS_CUR_F1, S_WPE_DS_CUR_F1);
+    CASE(SW_DS_CUR_F1, S_DS_CUR_F1);
+    CASE(SW_DS_CUR_F4, S_DS_CUR_F4);
+    CASE(SW_DS_PRE_F1, S_WPE_DS_PRE_F1);
+    CASE(SW_DS_PRE_F4, S_DS_PRE_F4);
+    CASE(SW_DS_PRE_VBI, S_DS_PRE_VBI);
+    CASE(SW_DS_CONF5, S_CONF_DS);
+    CASE(SW_DS_CONF4, S_CONF_DS);
+    CASE(SW_DS_CONF3, S_CONF_DS);
+    CASE(SW_DS_CONF2, S_CONF_DS);
+    CASE(SW_DS_CONF1, S_CONF_DS);
+    CASE(SW_DS_CONF0, S_CONF_DS);
+    CASE(SW_WPE_W, S_WPE_WEIGHT);
+    CASE(SW_WPE_AISEG, S_WPE_AISEG);
+    CASE(SW_DIP_IDI,  S_DIP_IDI);
+    CASE(SW_DIP_F5, S_DIP_REC_5);
+    CASE(SW_DIP_F4, S_DIP_REC_4);
+    CASE(SW_DIP_F3, S_DIP_REC_3);
+    CASE(SW_DIP_F2, S_DIP_REC_2);
+    CASE(SW_DIP_F1, S_DIP_REC_1);
+    CASE(SW_DIP_F1_PFT, S_DIP_REC_1_PFT);
+    CASE(SW_DIP_F1_AICOLOR, S_DIP_REC_1_AICOLOR);
+    CASE(SW_DIP_F1_PFT_AICOLOR, S_DIP_REC_1_PFT_AICOLOR);
+    CASE(SW_DIP_F1_BOK, S_DIP_REC_1_BOK);
+    CASE(SW_DIP_F1_PFT_BOK, S_DIP_REC_1_PFT_BOK);
+    CASE(SW_DIP_F1_AICOLOR_BOK, S_DIP_REC_1_AICOLOR_BOK);
+    CASE(SW_DIP_F1_PFT_AICOLOR_BOK, S_DIP_REC_1_PFT_AICOLOR_BOK);
+    CASE(SW_DIP_B1_BOK, S_DIP_BOK_1_BOK);
+    CASE(SW_WPE_DIP_F0, S_WPE_DIP_REC_0);
+    CASE(SW_WPE_DIP_F0_BOK, S_WPE_DIP_REC_0_BOK);
+    CASE(SW_WPE_PQDIP_F0, S_WPE_PQDIP_REC_0);
+    CASE(SW_WPE_PQDIP_F0_BOK, S_WPE_PQDIP_REC_0_BOK);
+    CASE(SW_WPEX2_DIP_F0, S_WPEX2_DIP_REC_0);
+    CASE(SW_WPEX2_PQDIP_F0, S_WPEX2_PQDIP_REC_0);
+    CASE(SW_WPE_DIP_SS_F0, S_WPE_DIP_SS_REC_0);
+    CASE(SW_WPE_PQDIP_SS_F0, S_WPE_PQDIP_SS_REC_0);
+    CASE(SW_WPEX2_DIP_SS_F0, S_WPEX2_DIP_SS_REC_0);
+    CASE(SW_WPEX2_PQDIP_SS_F0, S_WPEX2_PQDIP_SS_REC_0);
+    CASE(SW_DIP_F5_VLPNR, S_DIP_REC_5_VLPNR);
+    CASE(SW_DIP_F4_VLPNR, S_DIP_REC_4_VLPNR);
+    CASE(SW_DIP_F3_VLPNR, S_DIP_REC_3_VLPNR);
+    CASE(SW_DIP_F2_VLPNR, S_DIP_REC_2_VLPNR);
+    CASE(SW_DIP_F1_VLPNR, S_DIP_REC_1_VLPNR);
+    CASE(SW_DIP_F1_VLPNR_BOK, S_DIP_REC_1_VLPNR_BOK);
+    CASE(SW_DIP_F1_PFT_VLPNR, S_DIP_REC_1_PFT_VLPNR);
+    CASE(SW_DIP_F1_AICOLOR_VLPNR, S_DIP_REC_1_AICOLOR_VLPNR);
+    CASE(SW_DIP_F1_AICOLOR_VLPNR_BOK, S_DIP_REC_1_AICOLOR_VLPNR_BOK);
+    CASE(SW_DIP_F1_PFT_AICOLOR_VLPNR, S_DIP_REC_1_PFT_AICOLOR_VLPNR)
+    CASE(SW_DIP_B1_VLPNR_BOK, S_DIP_BOK_1_VLPNR_BOK)
+    CASE(SW_DIP_F0_VLPNR, S_DIP_REC_0_VLPNR);
+    CASE(SW_PQDIP_F0_VLPNR, S_PQDIP_REC_0_VLPNR);
+    CASE(SW_DIP_F0_VLPNR_BOK, S_DIP_REC_0_VLPNR_BOK);
+    CASE(SW_PQDIP_F0_VLPNR_BOK, S_PQDIP_REC_0_VLPNR_BOK);
+    CASE(SW_WPE_DIP_F0_VLPNR, S_WPE_DIP_REC_0_VLPNR);
+    CASE(SW_WPE_PQDIP_F0_VLPNR, S_WPE_PQDIP_REC_0_VLPNR);
+    CASE(SW_DIP_1_LAYER_DBG, S_DIP_1_LAYER_DEBUG);
+    CASE(SW_PQDIP, S_PQDIP);
+    CASE(SW_WPE_PQDIP, S_WPE_PQDIP);
+    CASE(SW_DATA, S_SW_DATA);
+
+    CASE(HW_DS_CUR_F0, S_INVALID);
+    CASE(SW_WMR, S_INVALID);
+    CASE(SW_DS_HWMVP, S_INVALID);
+    CASE(SW_DS_CUR_F0, S_INVALID);
+    CASE(HW_DIP_IDI2, S_INVALID);
+    CASE(HW_DIP_F1_IDI2, S_INVALID);
+    CASE(SW_DIP_F1_IDI2, S_INVALID);
+    CASE(SW_DIP_IDI2, S_INVALID);
+    CASE(CTRL_BREAK, S_INVALID);
+    CASE(CTRL_NO_RUN, S_INVALID);
+    CASE(CTRL_ZERO_IMG, S_INVALID);
+    CASE(CTRL_ENQ_BREAK, S_INVALID);
+    CASE(IO_IN, S_INVALID);
+    CASE(IO_OUT, S_INVALID);
+    CASE(IO_LOOP_IN, S_INVALID);
+    CASE(IO_LOOP_OUT, S_INVALID);
+    CASE(IO_PMDP_IN, S_INVALID);
+    CASE(IO_PMDP_OUT, S_INVALID);
+
+    default:
+      MY_LOGE("invalid stage(%s)", toName(stage));
+      return ISPStageMapping::S_INVALID;
+  }
+#pragma pop_macro("CASE")
+}
+
+ISPStageMapping::TRType mapTRType(MCNR::TRType trType) {
+#pragma push_macro("CASE")
+#define CASE(from, to) case MCNR::TRType::from: \
+                       return ISPStageMapping::TRType::to;
+  switch (trType) {
+    CASE(TR,  TR);
+    CASE(LTR, LTR);
+    CASE(XTR, XTR);
+    CASE(UNKNOWN, TR_INVALID);
+    default: return ISPStageMapping::TRType::TR_INVALID;
+  }
+#pragma pop_macro("CASE")
+}
+
+uint32_t mapToISPHal(ISPStageMapping::P2Stage stage) {
+  uint32_t result = ISPStageMapping::getInstance()->mapP2Stage(stage);
+  return (result == ISPStageMapping::INVALID_STAGE) ? INVALID : result;
+}
+
+uint32_t mapToISPHal(ISPStageMapping::P2Stage stage, MCNR::TRType trType) {
+  uint32_t result = ISPStageMapping::getInstance()->mapP2StageTR(stage,
+                                                    mapTRType(trType));
+  return (result == ISPStageMapping::INVALID_STAGE) ? INVALID : result;
+}
+
+uint32_t toISPStage(PEU::Stage stage) {
+  ISPStageMapping::P2Stage cust = mapToCust(stage);
+  return mapToISPHal(cust);
+}
+
+uint32_t toISPStage(PEU::Stage stage, const PEU::HWInfo& hwInfo) {
+  uint32_t result = INVALID;
+  ISPStageMapping::P2Stage cust = mapToCust(stage);
+  auto trType = hwInfo.mTRInfo.mType;
+  if (trType == MCNR::TRType::UNKNOWN) {
+    result = mapToISPHal(cust);
+  } else {
+    result = mapToISPHal(cust, trType);
+  }
+  return result;
+}
+
+ISPStageMapping::P2Action mapToCust(TuningType type) {
+#pragma push_macro("CASE")
+#define CASE(from, to) case TuningType::from: return ISPStageMapping::to;
+  switch (type) {
+    CASE(PREVIEW, ACT_PREVIEW);
+    CASE(RECORD,  ACT_RECORD);
+    default:
+      MY_LOGE("invalid type(%d)", type);
+      return ISPStageMapping::ACT_INVALID;
+  }
+#pragma pop_macro("CASE")
+}
+
+uint32_t toISPAction(TuningType type) {
+  ISPStageMapping::P2Action cust = mapToCust(type);
+  return ISPStageMapping::getInstance()->mapP2Action(cust);
+}
+
+uint8_t isBS(PEU::Stage stage) {
+  ISPStageMapping::P2Stage cust = mapToCust(stage);
+  return ISPStageMapping::getInstance()->mapIsBS(cust);
+}
+
+#endif  // CUST_STAGE_READY
+
+}  // namespace StageUtil
+}  // namespace P2G
+}  // namespace NSFeaturePipe
+}  // namespace NSCamFeature
+}  // namespace NSCam
+

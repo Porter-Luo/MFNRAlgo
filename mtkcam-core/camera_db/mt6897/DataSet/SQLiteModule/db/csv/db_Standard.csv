@@ -1,0 +1,12 @@
+/*db_StandardID,db_StandardOrder,db_StandardName,db_StandardIDAF,db_StandardIDFlash,db_StandardIDTone,db_StandardIDPD,db_StandardIDAE,db_StandardIDAWB,db_StandardIDFeature,db_StandardIDAWBSync,db_StandardIDFlashCali,db_StandardIDPipeline,*/
+{0,0,"""Conventional""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""BT2020_ITU_PQ""",0,0,0,0,0,0,0,0,0,0},/**/
+{2,2,"""BT2020_ITU_HLG""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""DISPLAY_P3""",0,0,0,0,0,0,0,0,0,0},/**/
+{4,4,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{5,5,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/
+{6,6,"""Reserve4""",0,0,0,0,0,0,0,0,0,0},/**/
+{7,7,"""Reserve5""",0,0,0,0,0,0,0,0,0,0},/**/
+{8,8,"""Reserve6""",0,0,0,0,0,0,0,0,0,0},/**/
+{9,9,"""Reserve7""",0,0,0,0,0,0,0,0,0,0},/**/
+{10,10,"""Reserve8""",0,0,0,0,0,0,0,0,0,0},/**/

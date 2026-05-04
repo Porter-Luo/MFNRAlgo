@@ -1,0 +1,7 @@
+Action,SensorMode,YUVSize,Feature,CustomFeature,CustomFeature2,FPS,Action_ID,SensorMode_ID,YUVSize_ID,Feature_ID,CustomFeature_ID,CustomFeature2_ID,FPS_ID,DataID
+,,,,,,,-1,-1,-1,-1,-1,-1,-1,0
+,,,,,,FPS_120,-1,-1,-1,-1,-1,-1,3,1
+,,,,,,FPS_240,-1,-1,-1,-1,-1,-1,4,1
+,,,,,,FPS_480,-1,-1,-1,-1,-1,-1,5,1
+,,,,,,FPS_720,-1,-1,-1,-1,-1,-1,6,1
+,,SIZE_4K,,,,FPS_60,-1,-1,1,-1,-1,-1,1,2

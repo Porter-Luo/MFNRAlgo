@@ -1,0 +1,12 @@
+WHAT IT DOES?
+=============
+Test CamCtrl.
+
+HOW IT WAS BUILT?
+==================
+The following libs from MediaTek:
+test_camctrl
+
+HOW TO USE IT?
+==============
+Provide executable file to test CamCtrl function.

@@ -1,0 +1,4 @@
+Action,SensorMode,YUVSize,Feature,CustomFeature,CustomFeature2,FPS,Action_ID,SensorMode_ID,YUVSize_ID,Feature_ID,CustomFeature_ID,CustomFeature2_ID,FPS_ID,DataID
+,,,,,,,-1,-1,-1,-1,-1,-1,-1,1
+Preview,,,,,,,0,-1,-1,-1,-1,-1,-1,0
+Video,,,,,,,1,-1,-1,-1,-1,-1,-1,0

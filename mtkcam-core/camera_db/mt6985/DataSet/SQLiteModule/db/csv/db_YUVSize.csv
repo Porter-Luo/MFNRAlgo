@@ -1,0 +1,10 @@
+/*db_YUVSizeID,db_YUVSizeOrder,db_YUVSizeName,db_YUVSizeIDAF,db_YUVSizeIDFlash,db_YUVSizeIDTone,db_YUVSizeIDPD,db_YUVSizeIDAE,db_YUVSizeIDAWB,db_YUVSizeIDYUVSize,db_YUVSizeIDAWBSync,db_YUVSizeIDFlashCali,db_YUVSizeIDPipeline,*/
+{0,0,"""SIZE_00""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""SIZE_01""",0,0,0,0,0,0,0,0,0,0},/**/
+{2,2,"""SIZE_02""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""SIZE_03""",0,0,0,0,0,0,0,0,0,0},/**/
+{4,4,"""SIZE_04""",0,0,0,0,0,0,0,0,0,0},/**/
+{5,5,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{6,6,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{7,7,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/
+{8,8,"""Reserve4""",0,0,0,0,0,0,0,0,0,0},/**/

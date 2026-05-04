@@ -1,0 +1,28 @@
+WHAT IT DOES?
+=============
+UT of scenario recorder.
+
+
+HOW IT WAS BUILT?
+==================
+A UT binary will be compiled, ScenarioRecorder_UT
+
+
+HOW TO USE IT?
+==============
+Test module:
+ 1. Build up ScenarioRecorder_UT.
+ 2. Push UT code into device.
+ 3. Export shared libary. export LD_LIBRARY_PATH=/vendor/lib64/
+ 4. /data/vendor/scenarioRecorderTest/ScenarioRecorder_UT
+
+HOW TO CHECK IT IS CORRECT?
+==============
+ 1. Scenario recorder should not drop request received
+    from client (ScenarioRecorder_UT). We can count dump file and
+    check line counter by
+        adb shell "wc -l /sdcard/debuglogger/scenario_recorder_log/*txt"
+    ScenarioRecorderTask would report how many tasks submitted to scenarioRecorder,
+    we can compare the result with it.
+ 2. Check headline list.
+   

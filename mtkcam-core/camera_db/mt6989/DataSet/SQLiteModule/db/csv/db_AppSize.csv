@@ -1,0 +1,9 @@
+/*db_AppSizeID,db_AppSizeOrder,db_AppSizeName,db_AppSizeIDAF,db_AppSizeIDFlash,db_AppSizeIDTone,db_AppSizeIDPD,db_AppSizeIDAE,db_AppSizeIDAWB,db_AppSizeIDFeature,db_AppSizeIDAWBSync,db_AppSizeIDFlashCali,db_AppSizeIDPipeline,*/
+{0,0,"""SIZE_4K""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""SIZE_WQHD""",0,0,0,0,0,0,0,0,0,1},/**/
+{2,2,"""SIZE_FHD""",0,0,0,0,0,0,0,0,0,2},/**/
+{3,3,"""SIZE_HD""",0,0,0,0,0,0,0,0,0,3},/**/
+{4,4,"""SIZE_8K""",0,0,0,0,0,0,0,0,0,4},/**/
+{5,5,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{6,6,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{7,7,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/

@@ -1,0 +1,5 @@
+/*db_LatencyID,db_LatencyOrder,db_LatencyName,db_LatencyIDAF,db_LatencyIDFlash,db_LatencyIDTone,db_LatencyIDPD,db_LatencyIDAE,db_LatencyIDAWB,db_LatencyIDFeature,db_LatencyIDAWBSync,db_LatencyIDFlashCali,db_LatencyIDPipeline,*/
+{0,0,"""LATENCY_DEFAULT""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""LATENCY_LOW""",0,0,0,0,0,0,0,0,0,1},/**/
+{2,2,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/

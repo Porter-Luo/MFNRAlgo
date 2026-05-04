@@ -1,0 +1,29 @@
+static void get_flicker_para_by_${sensor_mode}(FLICKER_CUST_PARA* para)
+{
+    int freq[9] = {${freq_0}, ${freq_1}, ${freq_2}, ${freq_3}, ${freq_4}, ${freq_5}, ${freq_6}, ${freq_7}, ${freq_8}};
+    FLICKER_CUST_STATISTICS EV50_L50 = {${stats_EV50_L50_mean}, ${stats_EV50_L50_lambda_l}, ${stats_EV50_L50_lambda_r}, ${stats_EV50_L50_lambda_norm}};
+    FLICKER_CUST_STATISTICS EV50_L60 = {${stats_EV50_L60_mean}, ${stats_EV50_L60_lambda_l}, ${stats_EV50_L60_lambda_r}, ${stats_EV50_L60_lambda_norm}};
+    FLICKER_CUST_STATISTICS EV60_L50 = {${stats_EV60_L50_mean}, ${stats_EV60_L50_lambda_l}, ${stats_EV60_L50_lambda_r}, ${stats_EV60_L50_lambda_norm}};
+    FLICKER_CUST_STATISTICS EV60_L60 = {${stats_EV60_L60_mean}, ${stats_EV60_L60_lambda_l}, ${stats_EV60_L60_lambda_r}, ${stats_EV60_L60_lambda_norm}};
+    for (int i = 0; i < 9; i++)
+        para->flickerFreq[i] = freq[i];
+    para->flickerGradThreshold = ${flicker_grad_threshold};
+    para->flickerSearchRange = ${flicker_search_range};
+    para->minPastFrames = 3;
+    para->maxPastFrames = 7;
+    para->EV50_L50 = EV50_L50;
+    para->EV50_L60 = EV50_L60;
+    para->EV60_L50 = EV60_L50;
+    para->EV60_L60 = EV60_L60;
+    para->EV50_thresholds[0] = -30;
+    para->EV50_thresholds[1] = 12;
+    para->EV60_thresholds[0] = -30;
+    para->EV60_thresholds[1] = 12;
+    para->freq_feature_index[0] = ${feature_index_0};
+    para->freq_feature_index[1] = ${feature_index_1};
+    para->sensor_setting.pclk = ${pclk};
+    para->sensor_setting.line_length = ${line_length};
+    para->sensor_setting.column_length = ${column_length};
+    para->is_auto_gen = ${is_auto_gen};
+}
+

@@ -1,0 +1,34 @@
+/*
+ * struct mtk_img_uapi_dgn_param
+ *
+ *  @gain: digital gain to increase image brightness, 1x=1024
+ */
+struct mtk_img_uapi_dgn_param {
+    __u32 gain;
+};
+
+/*
+ * struct mtk_img_uapi_wb_param
+ *
+ *  @gain_r: white balance gain of R channel
+ *  @gain_g: white balance gain of G channel
+ *  @gain_b: white balance gain of B channel
+ */
+struct mtk_img_uapi_wb_param {
+    __u32 gain_r;
+    __u32 gain_g;
+    __u32 gain_b;
+    __u32 clip;
+};
+
+/*
+ * Mediatek camera sensor tuning setting from userspace
+ * All the member of this structure are used to store sensor information
+ */
+struct mtk_img_uapi_sensor_param {
+    __u32 sensor_device;
+    __u32 sensor_index;
+    __u32 sensor_mode;
+    __u32 tg_width;
+    __u32 tg_height;
+};

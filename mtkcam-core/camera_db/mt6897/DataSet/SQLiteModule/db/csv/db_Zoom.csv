@@ -1,0 +1,10 @@
+/*db_ZoomID,db_ZoomOrder,db_ZoomName,db_ZoomIDAF,db_ZoomIDFlash,db_ZoomIDTone,db_ZoomIDPD,db_ZoomIDAE,db_ZoomIDAWB,db_ZoomIDZoom,db_ZoomIDAWBSync,db_ZoomIDFlashCali,db_ZoomIDPipeline,*/
+{0,0,"""IDX_00""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""IDX_01""",0,0,0,0,0,0,0,0,0,0},/**/
+{2,2,"""IDX_02""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""IDX_03""",0,0,0,0,0,0,0,0,0,0},/**/
+{4,4,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{5,5,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{6,6,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/
+{7,7,"""Reserve4""",0,0,0,0,0,0,0,0,0,0},/**/
+{8,8,"""Reserve5""",0,0,0,0,0,0,0,0,0,0},/**/

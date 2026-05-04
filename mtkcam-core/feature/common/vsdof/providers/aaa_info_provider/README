@@ -1,0 +1,14 @@
+WHAT IT DOES?
+=============
+This component implements IStereo3AInfoProvider.
+
+
+HOW IT WAS BUILT?
+==================
+It can build the following shared library file :
+libfeature.vsdof.3a_info_provider
+
+
+HOW TO USE IT?
+==============
+Provide API for stereo feature to query AF infomation

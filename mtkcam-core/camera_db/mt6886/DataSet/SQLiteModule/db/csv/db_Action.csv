@@ -1,0 +1,7 @@
+/*db_ActionID,db_ActionOrder,db_ActionName,db_ActionIDAF,db_ActionIDFlash,db_ActionIDTone,db_ActionIDPD,db_ActionIDAE,db_ActionIDAWB,db_ActionIDFeature,db_ActionIDAWBSync,db_ActionIDFlashCali,db_ActionIDPipeline,*/
+{0,0,"""Preview""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""Video""",0,0,0,0,0,0,0,0,0,0},/**/
+{2,2,"""Capture""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{4,4,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{5,5,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/

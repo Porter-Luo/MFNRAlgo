@@ -1,0 +1,211 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2020. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#ifndef AAA_AAAHAL_INCLUDE_PRIVATE_MT6983_UTILS_METABUF_UTILS_H_
+#define AAA_AAAHAL_INCLUDE_PRIVATE_MT6983_UTILS_METABUF_UTILS_H_
+
+#include <imgsys/mtk_img_metabuf.h>
+#include <camsys/mtk_cam_metabuf.h>
+
+#include <stdio.h>
+#include <string>
+
+class metabuf_utils {
+ public:
+    static std::string get_top_control_log(
+        const mtk_cam_uapi_meta_raw_stats_cfg* meta) {
+        char buff[1024];
+        std::string output;
+
+        snprintf(buff, sizeof(buff),
+                 "EN: aa(%d), af(%d), "
+                 "dgn(%d, %d), flk(%d), tsf(%d), wb(%d, %d, %d, %d), "
+                 "pde(%d), lsc(%d), hlr(%d), ltm(%d), ltms(%d), "
+                 "dm(%d), bpc(r1:%d/r2:%d/r3:%d), "
+                 "obc(r1:%d/r2:%d/r3:%d), ccm(r1:%d/r2:%d/r3:%d), "
+                 "ggm(r1:%d/r2:%d/r3:%d), g2c(r1:%d/r2:%d/r3:%d), "
+                 "tcy(r1:%d/r2:%d/r3:%d), qbpc(%d), qrm (%d), fus(r1:%d)"
+                 "tncs(%d), drzh2n(%d, %d, %d, %d, %d, %d, %d, %d), "
+                 "drzs4n(%d, %d, %d), drzs8t(%d, %d)",
+                 meta->ae_awb_enable, meta->af_enable, meta->dgn_enable,
+                 meta->dgn_param.gain, meta->flk_enable, meta->tsf_enable,
+                 meta->wb_enable, meta->wb_param.gain_r, meta->wb_param.gain_g,
+                 meta->wb_param.gain_b, meta->pde_enable, meta->prot.lsc_enable,
+                 meta->prot.hlr_enable, meta->prot.ltm_enable,
+                 meta->prot.ltms_enable, meta->prot.dm_tuning_enable,
+                 meta->prot.bpc_r1_enable, meta->prot.bpc_r2_enable,
+                 meta->prot.bpc_r3_enable, meta->prot.obc_r1_enable,
+                 meta->prot.obc_r2_enable, meta->prot.obc_r3_enable,
+                 meta->prot.ccm_r1_enable, meta->prot.ccm_r2_enable,
+                 meta->prot.ccm_r3_enable, meta->prot.ggm_r1_tuning_enable,
+                 meta->prot.ggm_r2_tuning_enable,
+                 meta->prot.ggm_r3_tuning_enable,
+                 meta->prot.g2c_r1_enable, meta->prot.g2c_r2_enable,
+                 meta->prot.g2c_r3_enable, meta->prot.tcy_r1_enable,
+                 meta->prot.tcy_r2_enable, meta->prot.tcy_r3_enable,
+                 meta->prot.qbpc_enable, meta->prot.qrm_tuning_enable,
+                 meta->prot.fus_enable, meta->prot.tncs_r1_enable,
+                 meta->prot.drzh2n_r1_tuning_enable,
+                 meta->prot.drzh2n_r2_tuning_enable,
+                 meta->prot.drzh2n_r3_tuning_enable,
+                 meta->prot.drzh2n_r4_tuning_enable,
+                 meta->prot.drzh2n_r5_tuning_enable,
+                 meta->prot.drzh2n_r6_tuning_enable,
+                 meta->prot.drzh2n_r7_tuning_enable,
+                 meta->prot.drzh2n_r8_tuning_enable,
+                 meta->prot.drzs4n_r1_tuning_enable,
+                 meta->prot.drzs4n_r2_tuning_enable,
+                 meta->prot.drzs4n_r3_tuning_enable,
+                 meta->prot.drzs8t_r1_tuning_enable,
+                 meta->prot.drzs8t_r2_tuning_enable);
+
+        output = buff;
+
+        return output;
+    }
+
+    static std::string get_top_control_log(
+        const mtk_img_uapi_meta_raw_stats_cfg* meta) {
+        char buff[1024];
+        char buff_traw[256];
+        char buff_dip[256];
+        char buff_pq_dip[256];
+        char buff_rest[256];
+        std::string output;
+
+        if (meta->prot.traw_tuning_enable) {
+            snprintf(buff_traw, sizeof(buff_traw),
+                     "[traw %d], "
+                     "dgn(%d, %d), wb(%d, %d, %d, %d), "
+                     "dm(%d), rzh2n(%d, %d, %d, %d, %d, %d, %d, %d, %d), "
+                     "drzs4n(%d), drzs8t(%d), ggm(%d), "
+                     "bpc(%d), c2g(%d), ccm(%d), g2cx(%d), hlr(%d), "
+                     "iggm(%d), lsc(%d), ltm(%d), obc(%d), "
+                     "tcy(%d, %d, %d, %d), tncs(%d), qbpc(%d), qrm(%d), "
+                     "rgbbin(%d)",
+                     meta->prot.traw_tuning_enable, meta->dgn_enable,
+                     meta->dgn_param.gain, meta->wb_enable,
+                     meta->wb_param.gain_r, meta->wb_param.gain_g,
+                     meta->wb_param.gain_b, meta->prot.dm_t1_tuning_enable,
+                     meta->prot.drzh2n_t1_tuning_enable,
+                     meta->prot.drzh2n_t2_tuning_enable,
+                     meta->prot.drzh2n_t3_tuning_enable,
+                     meta->prot.drzh2n_t4_tuning_enable,
+                     meta->prot.drzh2n_t5_tuning_enable,
+                     meta->prot.drzh2n_t6_tuning_enable,
+                     meta->prot.drzh2n_t7_tuning_enable,
+                     meta->prot.drzh2n_t8_tuning_enable,
+                     meta->prot.drzh2n_t9_tuning_enable,
+                     meta->prot.drzs4n_t1_tuning_enable,
+                     meta->prot.drzs8t_t1_tuning_enable,
+                     meta->prot.ggm_t1_tuning_enable,
+                     meta->prot.bpc_t1_enable, meta->prot.c2g_t1_enable,
+                     meta->prot.ccm_t1_enable, meta->prot.g2cx_t1_enable,
+                     meta->prot.hlr_t1_enable, meta->prot.iggm_t1_enable,
+                     meta->prot.lsc_t1_enable, meta->prot.ltm_t1_enable,
+                     meta->prot.obc_t1_enable, meta->prot.tcy_t1_enable,
+                     meta->prot.tcy_t2_enable, meta->prot.tcy_t3_enable,
+                     meta->prot.tcy_t4_enable, meta->prot.tncs_t1_tuning_enable,
+                     meta->prot.qbpc_t1_enable, meta->prot.qrm_t1_tuning_enable,
+                     meta->prot.rgbbin_t1_tuning_enable);
+        } else {
+            snprintf(buff_traw, sizeof(buff_traw), "[traw %d], ",
+                     meta->prot.traw_tuning_enable);
+        }
+
+        if (meta->prot.dip_tuning_enable) {
+            snprintf(buff_dip, sizeof(buff_dip),
+                     "[dip %d], "
+                     "rzh2n(%d), drzs8t(%d), rec(%d), "
+                     "aks(%d), cnr(%d), ee(%d), ndg(%d), "
+                     "snrs(%d), snr(%d), tcy(%d, %d), tnc(%d), tnr(%d), "
+                     "hpx(%d, %d), tncs(%d), tncsc(%d), rgbbin(%d)",
+                     meta->prot.dip_tuning_enable,
+                     meta->prot.drzh2n_d1_tuning_enable,
+                     meta->prot.drzs8t_d1_tuning_enable,
+                     meta->prot.rec_d1_tuning_enable,
+                     meta->prot.aks_d1_enable,
+                     meta->prot.cnr_d1_enable, meta->prot.ee_d1_enable,
+                     meta->prot.ndg_d1_enable, meta->prot.snrs_d1_enable,
+                     meta->prot.snr_d1_enable, meta->prot.tcy_d1_enable,
+                     meta->prot.tcy_d2_enable, meta->prot.tnc_d1_enable,
+                     meta->prot.tnr_d1_enable, meta->prot.hpx_d1_enable,
+                     meta->prot.hpx_d2_enable,
+                     meta->prot.tncs_d1_tuning_enable,
+                     meta->prot.tncsc_d1_enable,
+                     meta->prot.rgbbin_d1_tuning_enable);
+        } else {
+            snprintf(buff_dip, sizeof(buff_dip), "[dip %d], ",
+                     meta->prot.dip_tuning_enable);
+        }
+
+        if (meta->prot.pq_dip_tuning_enable) {
+            snprintf(buff_pq_dip, sizeof(buff_pq_dip),
+                     "[pq-dip %d], tdshp(%d, %d), tcc(%d, %d), "
+                     "drz8t(%d, %d), urz6t(%d, %d)",
+                     meta->prot.pq_dip_tuning_enable,
+                     meta->prot.tdshp_p1a_enable,
+                     meta->prot.tdshp_p1b_enable,
+                     meta->prot.tcc_p1a_enable, meta->prot.tcc_p1b_enable,
+                     meta->prot.drz8t_p1a_tuning_enable,
+                     meta->prot.drz8t_p1b_tuning_enable,
+                     meta->prot.urz6t_p1a_tuning_enable,
+                     meta->prot.urz6t_p1b_tuning_enable);
+        } else {
+            snprintf(buff_pq_dip, sizeof(buff_pq_dip), "[pq-dip %d]",
+                     meta->prot.pq_dip_tuning_enable);
+        }
+
+        snprintf(buff_rest, sizeof(buff_rest),
+                 "[me %d], "
+                 "[wpe (%d, %d, %d)]",
+                 meta->prot.me_e1_enable, meta->prot.wpe_e1a_enable,
+                 meta->prot.wpe_e1b_enable, meta->prot.wpe_e1c_enable);
+
+        strncat(buff, buff_traw, sizeof(buff_traw));
+        strncat(buff, buff_dip, sizeof(buff_dip));
+        strncat(buff, buff_pq_dip, sizeof(buff_pq_dip));
+        strncat(buff, buff_rest, sizeof(buff_rest));
+
+        output = buff;
+
+        return output;
+    }
+};
+
+
+#endif  // AAA_AAAHAL_INCLUDE_PRIVATE_MT6983_UTILS_METABUF_UTILS_H_

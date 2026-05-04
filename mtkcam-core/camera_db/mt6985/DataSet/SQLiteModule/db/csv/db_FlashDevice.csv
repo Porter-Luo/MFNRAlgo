@@ -1,0 +1,13 @@
+/*db_FlashDeviceID,db_FlashDeviceOrder,db_FlashDeviceName,db_FlashDeviceIDAF,db_FlashDeviceIDFlash,db_FlashDeviceIDTone,db_FlashDeviceIDPD,db_FlashDeviceIDAE,db_FlashDeviceIDAWB,db_FlashDeviceIDFeature,db_FlashDeviceIDAWBSync,db_FlashDeviceIDFlashCali,db_FlashDeviceIDPipeline,*/
+{0,0,"""FLASH_TYPE_REAR_CT_0_PART_0""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""FLASH_TYPE_REAR_CT_1_PART_0""",0,0,0,0,0,0,0,0,0,0},/**/
+{2,2,"""FLASH_TYPE_FRONT_CT_0_PART_0""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""FLASH_TYPE_FRONT_CT_1_PART_0""",0,0,0,0,0,0,0,0,0,0},/**/
+{4,4,"""FLASH_TYPE_REAR_CT_0_PART_1""",0,0,0,0,0,0,0,0,0,0},/**/
+{5,5,"""FLASH_TYPE_REAR_CT_1_PART_1""",0,0,0,0,0,0,0,0,0,0},/**/
+{6,6,"""FLASH_TYPE_FRONT_CT_0_PART_1""",0,0,0,0,0,0,0,0,0,0},/**/
+{7,7,"""FLASH_TYPE_FRONT_CT_1_PART_1""",0,0,0,0,0,0,0,0,0,0},/**/
+{8,8,"""Reserve1""",0,0,0,0,0,0,0,0,0,0},/**/
+{9,9,"""Reserve2""",0,0,0,0,0,0,0,0,0,0},/**/
+{10,10,"""Reserve3""",0,0,0,0,0,0,0,0,0,0},/**/
+{11,11,"""Reserve4""",0,0,0,0,0,0,0,0,0,0},/**/

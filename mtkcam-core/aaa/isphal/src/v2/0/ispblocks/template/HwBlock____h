@@ -1,0 +1,174 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2020. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#ifndef INCLUDE_ISPHALIMP_V1_0_HWBLOCK${uppercase}_H_
+#define INCLUDE_ISPHALIMP_V1_0_HWBLOCK${uppercase}_H_
+#include <isphalimp/utils/TuningBuffer.h>  // TuningBuffer
+
+#include <isphalimp/v1/IspBlock.h>  // IspBlockControl
+#include <isphalimp/v1/HwBlock.h>  // HwBlock
+#include <isphalimp/v1/0/ispblocks/HwBlockTypeHelper.h>  // HwBlockTypeHelper
+#include <isphalimp/v1/0/regs/cam_reg.h>  // cam_reg_t
+#include <isphalimp/v1/0/regs/dip_reg.h>  // dip_a_reg_t, dip_b_reg_t
+#include <isphalimp/v1/0/regs/mfb_reg.h>  // mfb_reg_t
+#include <isphalimp/v1/0/tuning/TuningDataProvider.h>  // IspGroupType_**
+
+#include <type_traits>  // std::is_same
+
+namespace mtk {
+namespace isphal {
+namespace v1_0 {
+
+/* register fields for independent but same modules */
+struct cam_${lowercase}_r1;
+struct cam_${lowercase}_r2;
+struct cam_${lowercase}_r3;
+struct mraw_${lowercase};
+struct dip_${lowercase}_a;
+struct dip_${lowercase}_b;
+struct mfb_${lowercase};
+struct mss_${lowercase};
+
+#define V1_0_DECLARE_${uppercase}_CLASS(type_name, base_type, prefix, module_sel, first_field) \
+struct type_name { \
+    /* TODO: add fields here */                                         \
+    /* template: prefix##_##module_sel##_XXX            XXX; */         \
+}; \
+MTK_ISPHAL_DECLARE_HWBLOCK(type_name, base_type, first_field);
+
+/* declare normal ${uppercase} implementations */
+V1_0_DECLARE_${uppercase}_CLASS(cam_${lowercase}_r1, cam_reg_t,   REG_${uppercase}, R1,       ${uppercase}_R1_${first_field});   // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(cam_${lowercase}_r2, cam_reg_t,   REG_${uppercase}, R2,       ${uppercase}_R2_${first_field});   // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(cam_${lowercase}_r3, cam_reg_t,   REG_${uppercase}, R3,       ${uppercase}_R3_${first_field});   // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(mraw_${lowercase},   mraw_reg_t,  ${uppercase}_M1A, REG,      ${uppercase}_M1A${first_field});  // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(dip_${lowercase}_a,  dip_a_reg_t, ${uppercase}_REG, D1A,     ${uppercase}_D1A_${first_field});  // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(dip_${lowercase}_b,  dip_b_reg_t, ${uppercase}_REG, D1B,     ${uppercase}_D1B_${first_field});  // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(mfb_${lowercase},    mfb_reg_t,   MFB_REG, D1A_${uppercase}, MFB_D1A_${uppercase}_${first_field});  // TODO: finish 'first_field'
+V1_0_DECLARE_${uppercase}_CLASS(mss_${lowercase},    mss_reg_t,   MSS_REG, D1A_${uppercase}, MSS_D1A_${uppercase}_${first_field});  // TODO: finish 'first_field'
+
+template<class T>
+class HwBlock${uppercase} : public HwBlockTypeHelper<T>::BaseClass {
+ public:  // type aliases
+    typedef typename HwBlockTypeHelper<T>::BaseClass BaseClass;  // aka HwBlockTypeHelper<T>::BaseClass
+    typedef typename HwBlockTypeHelper<T>::BaseType BaseType;  // aka cam_reg_t or dip_a_reg_t
+    typedef typename HwBlockTypeHelper<T>::StructType StructType;  // aka cam_XXX_r1 / cam_XXX_r2 ...
+    typedef IspGroupType_${uppercase} GroupType;
+    typedef IspGroupType_${uppercase}::NvramType NvramType;  // aka ISP_NVRAM_XXX_T
+    typedef v1::TuningDataProviderTypeHelper<TuningDataProvider::Ver>::Type
+            TuningProviderType;  // aka v1_0::TuningDataProvider
+
+ public:  // constructor / destructor
+    HwBlock${uppercase}();
+    virtual ~HwBlock${uppercase}() = default;
+
+ public:  // re-implements
+    virtual int apply(v1::ITuningDataProvider* provider,
+            v1_0::IspBlockControl* ctrl) override;
+
+    virtual int validate(
+            TuningBuffer* tbuf,
+            v1_0::IspBlockControl* ctrl) override;
+
+ public:  // private impl
+    /**
+     * Compile time generate sub group ID
+     */
+    constexpr static GroupType::SubGroupId getSubGroupId() {
+        if (std::is_same<T, cam_${lowercase}_r1>::value) return GroupType::SubGroupId_R1;
+        if (std::is_same<T, cam_${lowercase}_r2>::value) return GroupType::SubGroupId_R2;
+        if (std::is_same<T, cam_${lowercase}_r3>::value) return GroupType::SubGroupId_R3;
+        if (std::is_same<T, mraw_${lowercase}>::value)   return GroupType::SubGroupId_Mraw;
+        if (std::is_same<T, dip_${lowercase}_a>::value)  return GroupType::SubGroupId_Dip1A;
+        if (std::is_same<T, dip_${lowercase}_a>::value)  return GroupType::SubGroupId_Dip1B;
+        if (std::is_same<T, mfb_${lowercase}>::value)    return GroupType::SubGroupId_Mfb;
+        if (std::is_same<T, mss_${lowercase}>::value)    return GroupType::SubGroupId_Mss;
+        return GroupType::SubGroupId_Undefined;
+    }
+
+    /**
+     * Compile time to check if the given tparam 'T' belongs to Pass 1 or not.
+     */
+    constexpr static bool isBelongedToPass1() {
+#if MTK_ISP_USE_METABUF
+        return std::is_same<BaseType, struct mtk_cam_uapi_meta_raw_stats_cfg>::value;
+#else
+        return std::is_same<BaseType, cam_reg_t>::value;
+#endif
+    }
+
+    /**
+     * Compile time to check if the given tparam 'T' belongs to Dip or not.
+     */
+    constexpr static bool isBelongedtoDip() {
+        return std::is_same<BaseType, dip_a_reg_t>::value ||
+            std::is_same<BaseType, dip_b_reg_t>::value;
+    }
+
+    /**
+     * Compile time to check if the given tparam 'T' belongs to MRAW or not.
+     */
+    constexpr static bool isBelongedToMraw() {
+        return std::is_same<BaseType, mraw_reg_t>::value;
+    }
+
+    /**
+     * Compile time to check if the given tparam 'T' belongs to Mfb or not.
+     */
+    constexpr static bool isBelongedToMfb() {
+        return std::is_same<BaseType, mfb_reg_t>::value;
+    }
+
+    /**
+     * Compile time to check if the given tparam 'T' belongs to Mss or not.
+     */
+    constexpr static bool isBelongedToMss() {
+        return std::is_same<BaseType, mss_reg_t>::value;
+    }
+
+};
+
+};  // namespace v1_0
+};  // namespace isphal
+};  // namespace mtk
+#endif  // INCLUDE_ISPHALIMP_V1_0_HWBLOCK${uppercase}_H_
+
+//
+// Notice: this file was generated by HwBlock___.h
+// Revision Info:
+//  2019/11/14: fix some typos
+//  2019/11/13: add mfb_reg_t, mss_reg_t support
+

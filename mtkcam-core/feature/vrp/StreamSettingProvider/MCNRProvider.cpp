@@ -1,0 +1,197 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein
+ * is confidential and proprietary to MediaTek Inc. and/or its licensors.
+ * Without the prior written permission of MediaTek inc. and/or its licensors,
+ * any reproduction, modification, use or disclosure of MediaTek Software,
+ * and information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2023. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER ON
+ * AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL WARRANTIES,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR NONINFRINGEMENT.
+ * NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH RESPECT TO THE
+ * SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY, INCORPORATED IN, OR
+ * SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES TO LOOK ONLY TO SUCH
+ * THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO. RECEIVER EXPRESSLY
+ * ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO OBTAIN FROM ANY
+ * THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK SOFTWARE. MEDIATEK
+ * SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE RELEASES MADE TO
+ * RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR STANDARD OR OPEN
+ * FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S ENTIRE AND
+ * CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE RELEASED HEREUNDER
+ * WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE MEDIATEK SOFTWARE AT
+ * ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE CHARGE PAID BY RECEIVER
+ * TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#define LOG_TAG "MtkCam/MCNRProvider"
+#define MAXPLANECOUNT 4  // same as ImageBufferInfo.h
+
+#include <mtkcam-core/feature/vrp/StreamSettingProvider/MCNRProvider.h>
+#include <mtkcam-core/feature/pputil/PPIO_type.h>        // PPUtil, SENSOR_ID
+#include <mtkcam-interfaces/utils/std/Format.h>          // fillBufPlanes
+#include <feature/vrp/inc/features/yuvmcnr/v1/common.h>  // MCNR_Layer_TBL, align, isValidRegion, align_n
+#include <mtkcam-interfaces/utils/debug/Properties.h>
+#include <feature/vrp/inc/utils/VrpLog.h>
+
+#include <memory>
+
+CAM_ULOG_DECLARE_MODULE_ID(MOD_VRP);
+
+using NSCam::PPUtil::SENSOR_ID;
+using NSCam::MCNR::toP2UsageMap;
+using NSCam::MCNR::InSize;
+using NSCam::MCNR::toFnRatio;
+using NSCam::MCNR::calcMESizeIL;
+using NSCam::MCNR::calcMEMMAPSize;
+using NSCam::Utils::Format::queryPlaneCount;
+using NSCam::Utils::Format::queryPlaneWidthInPixels;
+using NSCam::Utils::Format::queryPlaneHeightInPixels;
+using NSCam::Utils::Format::queryPlaneBitsPerPixel;
+
+namespace NSCam {
+namespace Vrp {
+
+static const char* toTypeName(StreamType type) {
+  switch (type) {
+    case OUT_MMAP:
+      return "OUT_MMAP";
+    default:
+      return "Unknown";
+  }
+}
+
+void MCNRProvider::config(shared_ptr<ConfigYuvMcnr>& param) {
+  if (!param) {
+    LOGE("MCNRProvider::config Fail");
+    return;
+  }
+
+  mIsInWarp = param->enableInlineWarp;
+  mWarpMapRatio = (mIsInWarp) ? param->warpMapRatio : mWarpMapRatio;
+  mMasterId = param->masterId;
+  SENSOR_ID sid(mMasterId);
+  MCNR::DSMode dsMode = (param->dsLevel == ConfigYuvMcnr::DS_2)
+                        ? MCNR::DSMode::D2
+                        : (param->dsLevel == ConfigYuvMcnr::DS_42)
+                              ? MCNR::DSMode::D42
+                              : MCNR::DSMode::D4;
+  bool usePFT = param->usePFT == -1 ? false : !!param->usePFT;
+
+  // InSize
+  InSize inSize;
+  auto& inStreams = param->mInStreamMap.at(mMasterId);
+  MSize f0Size = (inStreams.inputMain) ? inStreams.inputMain->getImgSize() :
+                                         param->warpmapBasedSize;
+  MSize f1Size =
+      (inStreams.inputScaled0) ?
+        inStreams.inputScaled0->getImgSize() :
+        MSize(0, 0);
+  MSize meSize =
+      (inStreams.inputStat0) ?  // have me stream
+        inStreams.inputStat0->getImgSize() :
+        MSize(0, 0);
+  MSize wmpSize = (mIsInWarp && inStreams.warpTable) ?
+                    inStreams.warpTable->getImgSize() :
+                    MSize(0, 0);
+  inSize.mP1F0 = f0Size;
+  inSize.mP2F0 = (mIsInWarp) ?
+    (isValidRegion(param->inlineWarpROI)) ?
+      MSize(param->inlineWarpROI.s.w, param->inlineWarpROI.s.h) :
+      align_n(
+        MSizeF(f0Size.w * mWarpMapRatio.w, f0Size.h * mWarpMapRatio.h), 2)
+    : f0Size;
+  inSize.mP1F1 = f1Size;
+  inSize.mP2F1 = MSize(0, 0);  // generated by P2G/MCNR_Rule
+  inSize.mP1ME = meSize;
+  inSize.mP2ME = MSize(0, 0);  // generated by P2G/MCNR_Rule
+  inSize.mWMP = wmpSize;
+
+  // Get mmap size from MCNRRule
+  if (mIsInWarp) {
+    const MUINT32& ds0 = toFnRatio(dsMode, 0);
+    inSize.mP2ME = calcMESizeIL(inSize, mWarpMapRatio, ds0, usePFT).mP2ME;
+    mMmapSize = calcMEMMAPSize(inSize.mP2ME);
+  } else {
+    mMmapSize = calcMEMMAPSize(inSize.mP1ME);
+  }
+}
+
+ResultStream MCNRProvider::getStreamSetting(StreamType type, int64_t streamID) {
+  ResultStream result;
+  initResultStream(result);
+  std::stringstream ss;
+  switch (type) {
+    case OUT_MMAP:
+      SENSOR_ID sid(mMasterId);
+      result.id = streamID;
+      result.overrideFormat = NSCam::eImgFmt_WARP_2PLANE;
+      result.overrideSize = mMmapSize;
+      fillBufPlanes(result);
+      break;
+  }
+  ss << "type: " << toTypeName(type)
+     << ", id: " << result.id
+     << ", overrideFormat: " << result.overrideFormat
+     << ", overrideSize: " << result.overrideSize.w << "x"
+     << result.overrideSize.h
+     << ", overrideBufPlanes:";
+
+
+  for (size_t i = 0; i < result.overrideBufPlanes.count; i++) {
+    ss << " rowStrideInBytes(" << i << ")"
+       << ": " << result.overrideBufPlanes.planes[i].rowStrideInBytes;
+  }
+  LOGD("%s", ss.str().c_str());
+  return result;
+}
+
+void MCNRProvider::initResultStream(ResultStream& result) {
+  result.overrideSize = MSize(0, 0);
+  result.overrideBufPlanes.count = 0;
+  for (size_t i = 0; i < MAXPLANECOUNT; i++) {
+    result.overrideBufPlanes.planes[i].sizeInBytes = 0;
+    result.overrideBufPlanes.planes[i].rowStrideInBytes = 0;
+  }
+}
+
+void MCNRProvider::fillBufPlanes(ResultStream& stream) {
+  auto& bufPlanes = stream.overrideBufPlanes;
+  auto format = stream.overrideFormat;
+  auto width = stream.overrideSize.w;
+  auto height = stream.overrideSize.h;
+
+  bufPlanes.count = queryPlaneCount(format);
+  for (size_t i = 0; i < queryPlaneCount(format); i++) {
+    bufPlanes.planes[i].rowStrideInBytes =
+      queryPlaneWidthInPixels(format, i, width) *
+      queryPlaneBitsPerPixel(format, i) / 8;
+    // stride 16 align for mmap
+    bufPlanes.planes[i].rowStrideInBytes =
+      align(bufPlanes.planes[i].rowStrideInBytes, 16);
+
+    bufPlanes.planes[i].sizeInBytes =
+      bufPlanes.planes[i].rowStrideInBytes *
+      queryPlaneHeightInPixels(format, i, height) *
+      queryPlaneBitsPerPixel(format, i) / 8;
+
+    LOGD("w: %zu, h: %zu, bpp: %d",
+          queryPlaneWidthInPixels(format, i, width),
+          queryPlaneHeightInPixels(format, i, height),
+          queryPlaneBitsPerPixel(format, i));
+  }
+}
+
+};  // namespace Vrp
+};  // namespace NSCam

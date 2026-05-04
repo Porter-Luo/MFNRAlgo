@@ -1,0 +1,426 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2020. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+#ifndef FEATURE_CORE_FEATUREPIPE_CAPTURE_NODES_ISP7_ENQUEISPWORKER_H_
+#define FEATURE_CORE_FEATUREPIPE_CAPTURE_NODES_ISP7_ENQUEISPWORKER_H_
+
+#include <semaphore.h>
+#include <map>
+#include <memory>
+#include <vector>
+//
+#include "tuning_mapping/cam_idx_struct_ext.h"
+#include "mtkcam-core/feature/lpnr/isp7/ILpnr.h"
+#include "mtkcam-core/hw/imgstream/IImgStream.h"
+#include "mtkcam-interfaces/isphal/IHalISPAdapter.h"
+#include "mtkcam-interfaces/utils/exif/DebugExifUtils.h"
+#include "mtkcam-interfaces/utils/metadata/hal/mtk_platform_metadata_tag.h"
+#include "mtkcam-interfaces/utils/TuningUtils/FileDumpNamingRule.h"
+#include "mtkcam-interfaces/utils/TuningUtils/FileReadRule.h"
+#include "mtkcam-interfaces/utils/hw/IFDContainer.h"
+//
+#include "featurePipe/capture/nodes/isp7/P2ANode.h"
+
+using NSCam::NSImgStream::ImgParams;
+using NSCam::NSImgStream::FrameParams;
+using NSCam::NSImgStream::PortInfo;
+using NSCam::NSImgStream::CropInfo;
+using NSCam::NSImgStream::ImgExtraParam;
+using NSCam::NSImgStream::ExtraParamStruct;
+//
+using mtk::ispcf::IHalISPAdapter;
+using NSIspTuning::EStage_T;
+
+namespace NSCam {
+namespace NSCamFeature {
+namespace NSFeaturePipe {
+namespace NSCapture {
+class IEnqueISPWorker {
+  friend P2ANode;
+
+ public:
+  struct P2Input {
+    mcam::IImageBuffer* mpBuf = NULL;
+    BufferID_T mBufId = NULL_BUFFER;
+    MBOOL mPureRaw = MFALSE;
+  };
+
+  struct P2Output {
+    mcam::IImageBuffer* mpBuf = NULL;
+    BufferID_T mBufId = NULL_BUFFER;
+    TypeID_T mTypeId = NULL_TYPE;
+    MBOOL mHasCrop = MFALSE;
+    MRect mCropRegion = MRect(0, 0);
+    MUINT32 mTrans = 0;
+    MUINT32 mScaleRatio = 0;
+    MBOOL mEarlyRelease = MFALSE;
+    MBOOL mSrcRelatedCrop = MFALSE;
+    MBOOL mIsMainImage = MFALSE;
+  };
+
+  struct MDPOutput : P2Output {
+    MDPOutput() : P2Output() {}
+
+    mcam::IImageBuffer* mpSource = NULL;
+    MRect mSourceCrop = MRect(0, 0);
+    MUINT32 mSourceTrans = 0;
+  };
+
+  enum ScaleType {
+    eScale_None,
+    eScale_Down,
+    eScale_Up,
+  };
+
+  struct P2EnqueData {
+    NodeID_T mNodeId = NULL_NODE;
+
+    // TRAW group
+    P2Input mTIMGI = P2Input();
+    P2Output mTNCSO = P2Output();
+    P2Output mTYUVO = P2Output();
+    P2Output mTYUV2O = P2Output();
+    P2Output mTYUV3O = P2Output();
+    P2Output mTYUV4O = P2Output();
+    P2Output mTIMGO = P2Output();
+    // DIP group
+    P2Input mIMGI = P2Input();
+    P2Input mRECDSI = P2Input();
+    P2Input mTNCI = P2Input();
+    P2Output mIMG2O = P2Output();
+    P2Output mIMG3O = P2Output();
+    // PQ-DIP group
+    P2Input  mPIMGI = P2Input();
+    P2Output mWDMAO = P2Output();
+    P2Output mWROTO = P2Output();
+    MDPOutput mCopy1 = MDPOutput();
+    MDPOutput mCopy2 = MDPOutput();
+
+    IMetadata* mpIMetaApp = NULL;
+    IMetadata* mpIMetaHal = NULL;
+    IMetadata* mpIMetaDynamic = NULL;
+    IMetadata* mpOMetaHal = NULL;
+    IMetadata* mpOMetaApp = NULL;
+
+    MINT32 mSensorId = 0;
+    MBOOL mResized = MFALSE;
+    MBOOL mYuvRep = MFALSE;
+    MUINT32 mScaleIndex = UINT_MAX;
+    MSize mScaleSize = MSize(0, 0);
+    MBOOL mEnableMFB = MFALSE;
+    MBOOL mEnableVSDoF = MFALSE;
+    MBOOL mEnableZoom = MFALSE;
+    MBOOL mDebugLoadIn = MFALSE;
+    MBOOL mDebugDump = MFALSE;
+    MUINT32 mDebugDumpFilter = 0;
+    MBOOL mDebugUnpack = MFALSE;
+    MBOOL mDebugDumpMDP = MFALSE;
+    MBOOL mTimeSharing = MFALSE;
+    MINT32 mUniqueKey = 0;
+    MINT32 mRequestNo = 0;
+    MINT32 mFrameNo = 0;
+    MINT32 mFrameIndex = 0;
+    MINT32 mTaskId = 0;
+    MINT32 mRound = 1;
+    //
+    std::shared_ptr<P2ANode::RequestHolder> mpHolder;
+    EStage_T mStage = NSIspTuning::EStage_Default;
+    //
+    MBOOL mbdirectRawBufCopy = MFALSE;
+    MBOOL mbMainFrame = MTRUE;
+    MBOOL mbNeedOutMeta = MFALSE;
+    MBOOL mbIsRec = MFALSE;
+    MBOOL mbIsFR = MFALSE;
+  };
+
+  class EnquePackage {
+   public:
+    std::vector<std::shared_ptr<P2EnqueData>> mpEnqueData;
+    std::shared_ptr<IIBuffer> mUnpackBuffer;
+    P2ANode* mpNode;
+    MINT32 miSensorIdx;
+    MBOOL mbNeedToDump;
+    Timer mTimer;
+    std::shared_ptr<sem_t> mWait;
+
+    EnquePackage()
+        : mUnpackBuffer(nullptr), mpNode(nullptr), miSensorIdx(-1)
+        , mbNeedToDump(MTRUE), mWait(nullptr) {}
+
+    ~EnquePackage();
+  };
+
+  class FrameEnquePackage {
+   public:
+    std::shared_ptr<P2EnqueData> mpEnqueData;
+    P2ANode* mpNode;
+    MINT32 miSensorIdx;
+    MBOOL mbNeedToDump;
+
+    FrameEnquePackage()
+        : mpNode(nullptr), miSensorIdx(-1), mbNeedToDump(MTRUE) {}
+
+    ~FrameEnquePackage();
+  };
+
+  // Static information
+  struct EnqueWorkerInfo {
+    RequestPtr mpRequest = nullptr;
+    std::shared_ptr<CaptureFeatureNodeRequest> mpNodeRequest = nullptr;
+
+    MINT32 mFrameNo = 0;
+    MINT32 mRequestNo = 0;
+    MINT32 mSensorId = 0;
+    MINT32 mSubSensorId = 0;
+    MUINT mSensorFmt = -1;
+    MUINT mSubSensorFmt = -1;
+
+    IMetadata* mpIMetaDynamic = nullptr;
+    IMetadata* mpIMetaApp = nullptr;
+    IMetadata* mpIMetaHal = nullptr;
+    IMetadata* mpOMetaApp = nullptr;
+    IMetadata* mpOMetaHal = nullptr;
+    IMetadata* mpIMetaHal2 = nullptr;
+    IMetadata* mpIMetaDynamic2 = nullptr;
+    //
+    std::shared_ptr<P2ANode::RequestHolder> pHolder = nullptr;
+
+    MINT32 mUniqueKey = 0;
+    MSize mInMainFullSize = MSize(0, 0);
+    MSize mInSubFullSize = MSize(0, 0);
+
+    MBOOL isVsdof = MFALSE;
+    MBOOL isZoom = MFALSE;
+    MBOOL isCShot = MFALSE;
+    MBOOL isPhysical = MFALSE;
+    MBOOL isDualMode = MFALSE;
+    MBOOL isForceMargin = MFALSE;
+    LPNRMODE mLPNRMode = LPNRMODE_OFF;
+
+    MBOOL isYuvRep = MFALSE;
+    MBOOL hasYUVOutput = MFALSE;
+    mcam::Dataspace mColorSpace = mcam::Dataspace::UNKNOWN;
+
+    MBOOL isMFB = MFALSE;
+    MBOOL isDRE = MFALSE;
+
+    NodeID_T mNodeId = 0;
+    P2ANode* mNode = nullptr;
+
+    vector<std::shared_ptr<IIBuffer>> mpRound1;
+    vector<std::shared_ptr<IIBuffer>> mpRound1Sub;
+    mcam::IImageBuffer* mpTNCSBuf = nullptr;
+    mcam::IImageBuffer* mpTNCSBufSub = nullptr;
+
+    std::shared_ptr<MtkCameraFaceMetadata> mFdInfo = nullptr;
+    std::shared_ptr<FRController> mFRCtrler = nullptr;
+
+    EnqueWorkerInfo(P2ANode* node, NodeID_T nodeId, RequestPtr& pRequest);
+
+    void updateFdInfo();
+  };
+  EnqueWorkerInfo* mInfo;
+
+ protected:
+  MVOID updateSensorCropRegion(RequestPtr& pRequest, MRect cropRegion);
+  // acquire tncso buffer
+  mcam::IImageBuffer* acquireTNCSOBuffer(bool isMainCam = true);
+  // direct buffer copy by using CPU
+  MERROR directBufCopy(const mcam::IImageBuffer* pSrcBuf,
+                       mcam::IImageBuffer* pDstBuf,
+                       std::shared_ptr<ImgParams>& rParams);
+  void prepareEnqueData(std::shared_ptr<P2EnqueData>& pEnqueData,
+                        bool isMainCam);
+
+ public:
+  static MVOID onP2SuccessCallback(
+    const std::shared_ptr<const ImgParams> rParams);
+  static MVOID onP2FailedCallback(
+    const std::shared_ptr<const ImgParams>& rParams);
+  static MVOID onP2EarlyCallback(void* cookie);
+  static MBOOL copyBuffers(EnquePackage* pkg);
+  static MVOID unpackRawBuffer(mcam::IImageBuffer* pPkInBuf,
+                               mcam::IImageBuffer* pUpkOutBuf);
+  // check if request contains yuv output
+  static MBOOL checkHasYUVOutput(
+      std::shared_ptr<CaptureFeatureNodeRequest> pNodeReq);
+  // The debug buffer size will be allocated according to IMGI
+  MVOID addDebugBuffer(std::shared_ptr<P2EnqueData>& pEnqueData);
+
+  // the timing that the next worker should wait until this worker has finished
+  // P2 callback, ex: TNC second round should wait until the first round P2
+  // callback, then passing through setP2ISP
+  enum eWaitTiming { NO_NEED_WAIT, BEFORE_SETP2ISP };
+  virtual MBOOL run(const std::shared_ptr<sem_t>& waitForTiming = NULL,
+                    eWaitTiming timing = NO_NEED_WAIT) = 0;
+  MBOOL enqueISP(std::vector<std::shared_ptr<P2EnqueData>>& pEnqueData,
+                 const std::shared_ptr<sem_t>& waitForTiming = NULL,
+                 eWaitTiming timing = NO_NEED_WAIT);
+  MBOOL addNextTask(IEnqueISPWorker* nextWorker,
+                    eWaitTiming timing = NO_NEED_WAIT) {
+    mNextWorker = nextWorker;
+    mTiming = timing;
+    mWaitForTiming = std::make_shared<sem_t>();
+    sem_init(mWaitForTiming.get(), 0, 0);
+    return MTRUE;
+  }
+
+  MBOOL getBuffer(std::shared_ptr<P2EnqueData>& pEnqueData);
+  MVOID onDeviceTuning(std::shared_ptr<P2EnqueData>& pEnqueData);
+  MBOOL getCropRegion(std::shared_ptr<P2EnqueData>& pEnqueData,
+                      std::shared_ptr<CropCalculator::Factor> pFactor);
+  MBOOL setP2ISP(EnquePackage* pPackage,
+                 std::map<int, std::shared_ptr<IIBuffer>>& tuningBufP2,
+                 const std::shared_ptr<sem_t>& waitForTiming,
+                 eWaitTiming timing);
+  MBOOL createImgParams(EnquePackage* pPackage,
+                        std::map<int, std::shared_ptr<IIBuffer>>& tuningBufP2,
+                        std::shared_ptr<ImgParams>& imgParams);
+  MBOOL isCovered(P2Output& rSrc, MDPOutput& rDst);
+  // Maincam Full size common part for R2Y and Y2Y
+  MBOOL fMainFullCommon(std::vector<std::shared_ptr<P2EnqueData>>& pEnqueData,
+                        const std::shared_ptr<sem_t>& waitForTiming,
+                        eWaitTiming timing);
+  // Subcam Full size common part for R2Y
+  MBOOL fSubFullCommon(std::vector<std::shared_ptr<P2EnqueData>>& pEnqueData,
+                        const std::shared_ptr<sem_t>& waitForTiming,
+                        eWaitTiming timing);
+  MBOOL getCrop(P2EnqueData& rEnqueData,
+                BufferID_T typeId,
+                MRect& cropRegion,
+                MUINT32& trans,
+                MUINT32& scaleRatio,
+                MBOOL& needCrop);
+
+ public:
+  enum TaskID {
+    // Offset
+    TASK_SUB_OFFSET = 0x10000000,  /* bit 28 */
+
+    // Task Definition
+    TASK_FULL_RAWOUT = 0,
+    TASK_YUV_REPRO,
+    TASK_RSZ_MAIN,
+    TASK_LPNR_MAIN_1st,  // LPNR Raw to 4 scaled YUV
+    TASK_LPNR_MAIN_2nd,  // LPNR 4 scaled YUV to 1 full YUV
+    TASK_LPNR_MAIN_FR,   // FR lib + PQ-DIP
+    TASK_LPNR_MAIN_PQ,
+    TASK_TNC_MAIN,
+    TASK_FULL_MAIN,
+    TASK_RSZ_SUB      = TASK_SUB_OFFSET | TASK_RSZ_MAIN,
+    TASK_LPNR_SUB_1st = TASK_SUB_OFFSET | TASK_LPNR_MAIN_1st,
+    TASK_LPNR_SUB_2nd = TASK_SUB_OFFSET | TASK_LPNR_MAIN_2nd,
+    TASK_LPNR_SUB_FR  = TASK_SUB_OFFSET | TASK_LPNR_MAIN_FR,
+    TASK_LPNR_SUB_PQ  = TASK_SUB_OFFSET | TASK_LPNR_MAIN_PQ,
+    TASK_TNC_SUB      = TASK_SUB_OFFSET | TASK_TNC_MAIN,
+    TASK_FULL_SUB     = TASK_SUB_OFFSET | TASK_FULL_MAIN,
+    TASK_NONE
+  };
+
+  static inline bool isMainCamTask(const enum TaskID task) {
+    return ((task & TASK_SUB_OFFSET) == 0);
+  }
+
+ protected:
+  std::shared_ptr<sem_t> mWaitForTiming = nullptr;
+  IEnqueISPWorker* mNextWorker = nullptr;
+  eWaitTiming mTiming = NO_NEED_WAIT;
+  TaskID mTaskId = TASK_NONE;
+  virtual ~IEnqueISPWorker() {
+    if (mWaitForTiming)
+      sem_destroy(mWaitForTiming.get());
+  }
+};
+
+// Raw to Raw process
+class EnqueISPWorker_R2R : public IEnqueISPWorker {
+ public:
+  MBOOL run(const std::shared_ptr<sem_t>& waitForTiming = NULL,
+            eWaitTiming timing = NO_NEED_WAIT);
+  explicit EnqueISPWorker_R2R(EnqueWorkerInfo* info,
+                              TaskID task = TASK_FULL_RAWOUT) {
+    mInfo = info;
+    mTaskId = task;
+  }
+  ~EnqueISPWorker_R2R() {}
+};
+
+// Raw to YUV process
+class EnqueISPWorker_R2Y : public IEnqueISPWorker {
+ public:
+  MBOOL run(const std::shared_ptr<sem_t>& waitForTiming = NULL,
+            eWaitTiming timing = NO_NEED_WAIT);
+  EnqueISPWorker_R2Y(EnqueWorkerInfo* info, TaskID task) {
+    mInfo = info;
+    mTaskId = task;
+  }
+  ~EnqueISPWorker_R2Y() {}
+  MBOOL fLPNR1stRound(const std::shared_ptr<sem_t>& waitForTiming,
+                      eWaitTiming timing);
+  MBOOL fLPNR2ndRound(const std::shared_ptr<sem_t>& waitForTiming,
+                      eWaitTiming timing);
+  MBOOL fLPNRFrRound(const std::shared_ptr<sem_t>& waitForTiming,
+                      eWaitTiming timing);
+  MBOOL fTncRound(const std::shared_ptr<sem_t>& waitForTiming,
+                 eWaitTiming timing);
+  MBOOL fFullMain(const std::shared_ptr<sem_t>& waitForTiming,
+                          eWaitTiming timing);
+  MBOOL fFullsub(const std::shared_ptr<sem_t>& waitForTiming,
+                 eWaitTiming timing);
+};
+
+// YUV reprocessing
+class EnqueISPWorker_Y2Y : public IEnqueISPWorker {
+ public:
+  MBOOL run(const std::shared_ptr<sem_t>& waitForTiming = NULL,
+            eWaitTiming timing = NO_NEED_WAIT);
+  explicit EnqueISPWorker_Y2Y(EnqueWorkerInfo* info,
+                              TaskID task = TASK_YUV_REPRO) {
+    mInfo = info;
+    mTaskId = task;
+  }
+  MBOOL fYuvReprofunction(const std::shared_ptr<sem_t>& waitForTiming,
+                          eWaitTiming timing);
+  MBOOL fYuvMainPQfunction(const std::shared_ptr<sem_t>& waitForTiming,
+                           eWaitTiming timing);
+  ~EnqueISPWorker_Y2Y() {}
+};
+
+}  // namespace NSCapture
+}  // namespace NSFeaturePipe
+}  // namespace NSCamFeature
+}  // namespace NSCam
+#endif  // FEATURE_CORE_FEATUREPIPE_CAPTURE_NODES_ISP7_ENQUEISPWORKER_H_

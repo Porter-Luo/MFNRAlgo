@@ -1,0 +1,245 @@
+/* Copyright Statement:
+ *
+ * This software/firmware and related documentation ("MediaTek Software") are
+ * protected under relevant copyright laws. The information contained herein is
+ * confidential and proprietary to MediaTek Inc. and/or its licensors. Without
+ * the prior written permission of MediaTek inc. and/or its licensors, any
+ * reproduction, modification, use or disclosure of MediaTek Software, and
+ * information contained herein, in whole or in part, shall be strictly
+ * prohibited.
+ *
+ * MediaTek Inc. (C) 2020. All rights reserved.
+ *
+ * BY OPENING THIS FILE, RECEIVER HEREBY UNEQUIVOCALLY ACKNOWLEDGES AND AGREES
+ * THAT THE SOFTWARE/FIRMWARE AND ITS DOCUMENTATIONS ("MEDIATEK SOFTWARE")
+ * RECEIVED FROM MEDIATEK AND/OR ITS REPRESENTATIVES ARE PROVIDED TO RECEIVER
+ * ON AN "AS-IS" BASIS ONLY. MEDIATEK EXPRESSLY DISCLAIMS ANY AND ALL
+ * WARRANTIES, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE OR
+ * NONINFRINGEMENT. NEITHER DOES MEDIATEK PROVIDE ANY WARRANTY WHATSOEVER WITH
+ * RESPECT TO THE SOFTWARE OF ANY THIRD PARTY WHICH MAY BE USED BY,
+ * INCORPORATED IN, OR SUPPLIED WITH THE MEDIATEK SOFTWARE, AND RECEIVER AGREES
+ * TO LOOK ONLY TO SUCH THIRD PARTY FOR ANY WARRANTY CLAIM RELATING THERETO.
+ * RECEIVER EXPRESSLY ACKNOWLEDGES THAT IT IS RECEIVER'S SOLE RESPONSIBILITY TO
+ * OBTAIN FROM ANY THIRD PARTY ALL PROPER LICENSES CONTAINED IN MEDIATEK
+ * SOFTWARE. MEDIATEK SHALL ALSO NOT BE RESPONSIBLE FOR ANY MEDIATEK SOFTWARE
+ * RELEASES MADE TO RECEIVER'S SPECIFICATION OR TO CONFORM TO A PARTICULAR
+ * STANDARD OR OPEN FORUM. RECEIVER'S SOLE AND EXCLUSIVE REMEDY AND MEDIATEK'S
+ * ENTIRE AND CUMULATIVE LIABILITY WITH RESPECT TO THE MEDIATEK SOFTWARE
+ * RELEASED HEREUNDER WILL BE, AT MEDIATEK'S OPTION, TO REVISE OR REPLACE THE
+ * MEDIATEK SOFTWARE AT ISSUE, OR REFUND ANY SOFTWARE LICENSE FEES OR SERVICE
+ * CHARGE PAID BY RECEIVER TO MEDIATEK FOR SUCH MEDIATEK SOFTWARE AT ISSUE.
+ *
+ * The following software/firmware and/or related documentation ("MediaTek
+ * Software") have been modified by MediaTek Inc. All revisions are subject to
+ * any receiver's applicable license agreements with MediaTek Inc.
+ */
+
+#ifndef AAA_ISPHAL_SRC_V2_0_ISP_INTERPOLATION_FW_TNR_ISP_TNRFW_H_
+#define AAA_ISPHAL_SRC_V2_0_ISP_INTERPOLATION_FW_TNR_ISP_TNRFW_H_
+
+#include <BasicModule/auto/isp/isp_db_Type.h>
+#include <camera_custom_isp_nvram.h>
+#include <camsys/mtk_cam_metabuf.h>  // metabuffer
+#include <imgsys/mtk_img_metabuf.h>  // metabuffer
+#include <vector>
+
+struct TNR_SW_EXIF {
+  int32_t SW_TNR_MULTISCALE_ROLLING0;
+  int32_t SW_TNR_MULTISCALE_ROLLING1;
+  int32_t SW_TNR_MULTISCALE_ROLLING2;
+  int32_t SW_TNR_MULTISCALE_ACCUMULATION0;
+  int32_t SW_TNR_MULTISCALE_ACCUMULATION1;
+  int32_t SW_TNR_MULTISCALE_ACCUMULATION2;
+  int32_t SW_TNR_FREQUENCY_THRESHOLD0;
+  int32_t SW_TNR_FREQUENCY_THRESHOLD1;
+  int32_t SW_TNR_GRADIENT_THRESHOLD0;
+  int32_t SW_TNR_GRADIENT_THRESHOLD1;
+  int32_t SW_TNR_GRADIENT_THRESHOLD2;
+  int32_t SW_TNR_MEAN_THRESHOLD0;
+  int32_t SW_TNR_MEAN_THRESHOLD1;
+  int32_t SW_TNR_MEAN_THRESHOLD2;
+  int32_t SW_TNR_RESIDUE_THRESHOLD0;
+  int32_t SW_TNR_RESIDUE_THRESHOLD1;
+  int32_t SW_TNR_RESIDUE_THRESHOLD2;
+  int32_t SW_TNR_BRIGHTNESS_COMPENSATION0;
+  int32_t SW_TNR_LUMINANCE_ENHANCEMENT0;
+  int32_t SW_TNR_LUMINANCE_ENHANCEMENT1;
+  int32_t SW_TNR_LUMINANCE_ENHANCEMENT2;
+  int32_t SW_TNR_LUMINANCE_ENHANCEMENT3;
+  int32_t SW_TNR_TEXTURE_CONFIDENCE0;
+  int32_t SW_TNR_EDGE_CONFIDENCE0;
+  int32_t SW_TNR_EDGE_CONFIDENCE1;
+  int32_t SW_TNR_GLOBAL_FREQUENCY0;
+  int32_t SW_TNR_GLOBAL_FREQUENCY1;
+  int32_t SW_TNR_GLOBAL_FREQUENCY2;
+  int32_t SW_TNR_MOTION_DETECTION0;
+  int32_t SW_TNR_FREQUENCY_DIFFERENCE0;
+  int32_t SW_TNR_FREQUENCY_DIFFERENCE1;
+  int32_t SW_TNR_FREQUENCY_DIFFERENCE2;
+  int32_t SW_TNR_FREQUENCY_ADAPTIVE0;
+  int32_t SW_TNR_FREQUENCY_ADAPTIVE1;
+  int32_t SW_TNR_FREQUENCY_ADAPTIVE2;
+  int32_t SW_TNR_FREQUENCY_ADAPTIVE3;
+  int32_t SW_TNR_FREQUENCY_ADAPTIVE4;
+  int32_t SW_TNR_GRADIENT_DIFFERENCE0;
+  int32_t SW_TNR_GRADIENT_DIFFERENCE1;
+  int32_t SW_TNR_GRADIENT_DIFFERENCE2;
+  int32_t SW_TNR_GRADIENT_DIFFERENCE3;
+  int32_t SW_TNR_GRADIENT_ADAPTIVE0;
+  int32_t SW_TNR_GRADIENT_ADAPTIVE1;
+  int32_t SW_TNR_GRADIENT_ADAPTIVE2;
+  int32_t SW_TNR_GRADIENT_ADAPTIVE3;
+  int32_t SW_TNR_GRADIENT_ADAPTIVE4;
+  int32_t SW_TNR_MEAN_DIFFERENCE0;
+  int32_t SW_TNR_MEAN_DIFFERENCE1;
+  int32_t SW_TNR_MEAN_DIFFERENCE2;
+  int32_t SW_TNR_MEAN_DIFFERENCE3;
+  int32_t SW_TNR_MEAN_DIFFERENCE4;
+  int32_t SW_TNR_MEAN_DIFFERENCE5;
+  int32_t SW_TNR_MEAN_DIFFERENCE6;
+  int32_t SW_TNR_MEAN_DIFFERENCE7;
+  int32_t SW_TNR_MEAN_DIFFERENCE8;
+  int32_t SW_TNR_MEAN_ADAPTIVE0;
+  int32_t SW_TNR_MEAN_ADAPTIVE1;
+  int32_t SW_TNR_MEAN_ADAPTIVE2;
+  int32_t SW_TNR_MEAN_ADAPTIVE3;
+  int32_t SW_TNR_MEAN_ADAPTIVE4;
+  int32_t SW_TNR_MEMA_MVP;
+  int32_t SW_TNR_MOTION_ACCUMULATION;
+  int32_t SW_TNR_BLENDING_THRESHOLD0;
+  int32_t SW_TNR_BLENDING_THRESHOLD1;
+  int32_t SW_TNR_BLENDING_THRESHOLD2;
+  int32_t SW_TNR_BLENDING_THRESHOLD3;
+  int32_t SW_TNR_BLENDING_THRESHOLD4;
+  int32_t SW_TNR_BLENDING_THRESHOLD5;
+  int32_t SW_TNR_BLENDING_THRESHOLD6;
+  int32_t SW_TNR_BLENDING_THRESHOLD7;
+  int32_t SW_TNR_BLENDING_THRESHOLD8;
+  int32_t SW_TNR_BLENDING_THRESHOLD9;
+  int32_t SW_TNR_BLENDING_THRESHOLD10;
+  int32_t SW_TNR_BLENDING_THRESHOLD11;
+  int32_t SW_TNR_ENHANCEMENT_RATE;
+  int32_t SW_TNR_LUMINANCE_CONTROL;
+  int32_t SW_TNR_SHADING_LINK;
+  int32_t SW_TNR_ALPHA_MAPPING0;
+  int32_t SW_TNR_ALPHA_MAPPING1;
+  int32_t SW_TNR_ALPHA_MAPPING2;
+  int32_t SW_TNR_DYNAMIC_ALPHA0;
+  int32_t SW_TNR_DYNAMIC_ALPHA1;
+  int32_t SW_TNR_DYNAMIC_ALPHA2;
+  int32_t SW_TNR_DYNAMIC_ALPHA3;
+  int32_t SW_TNR_DYNAMIC_ALPHA4;
+  int32_t SW_TNR_DYNAMIC_ALPHA5;
+  int32_t SW_TNR_DYNAMIC_ALPHA6;
+  int32_t SW_TNR_DYNAMIC_ALPHA7;
+  int32_t SW_TNR_DYNAMIC_ALPHA8;
+  int32_t SW_TNR_DYNAMIC_ALPHA9;
+  int32_t SW_TNR_DYNAMIC_ALPHA10;
+  int32_t SW_TNR_STNLM_BLENDING0;
+  int32_t SW_TNR_STNLM_BLENDING1;
+  int32_t SW_TNR_STNLM_BLENDING2;
+  int32_t SW_TNR_STNLM_BLENDING3;
+  int32_t SW_TNR_STNLM_BLENDING4;
+  int32_t SW_TNR_STNLM_BLENDING5;
+  int32_t SW_TNR_STNLM_BLENDING6;
+  int32_t SW_TNR_FALLBACK_MIXING0;
+  int32_t SW_TNR_FALLBACK_MIXING1;
+  int32_t SW_TNR_FALLBACK_MIXING2;
+  int32_t SW_TNR_GENERAL;
+  int32_t SW_TNR_COMPENSATION;
+  int32_t SW_TNR_ESTIMATION;
+  int32_t SW_TNR_DETECTION;
+  int32_t SW_TNR_MAPPING;
+  int32_t SW_TNR_BLENDING;
+  int32_t SW_TNR_ALPHA0;
+  int32_t SW_TNR_ALPHA1;
+  int32_t SW_TNR_ALPHA2;
+  int32_t SW_TNR_ALPHA3;
+  int32_t SW_TNR_ALPHA4;
+  int32_t SW_TNR_ALPHA5;
+  int32_t SW_TNR_ITUNE;
+  int32_t SW_TNR_FALLBACK;
+  int32_t SW_TNR_VAR_THD_SCALE0;
+  int32_t SW_TNR_VAR_THD_SCALE1;
+  int32_t SW_TNR_VAR_THD_SCALE2;
+  int32_t SW_TNR_VAR_THD_SCALE3;
+  int32_t SW_TNR_VAR_THD_SCALE4;
+  int32_t SW_TNR_VAR_THD_SCALE5;
+  int32_t SW_TNR_VAR_UB0;
+  int32_t SW_TNR_VAR_UB1;
+  int32_t SW_TNR_FD_KERNEL0;
+  int32_t SW_TNR_FD_KERNEL1;
+  int32_t SW_TNR_GD_VARIANCE0;
+  int32_t SW_TNR_GD_VARIANCE1;
+  int32_t SW_TNR_GD_VARIANCE2;
+  int32_t SW_TNR_MD_VARIANCE0;
+  int32_t SW_TNR_MD_VARIANCE1;
+  int32_t SW_TNR_MD_VARIANCE2;
+  int32_t SW_TNR_RD_Y_VARIANCE0;
+  int32_t SW_TNR_RD_Y_VARIANCE1;
+  int32_t SW_TNR_RD_Y_VARIANCE2;
+  int32_t SW_TNR_RD_UV_VARIANCE0;
+  int32_t SW_TNR_RD_UV_VARIANCE1;
+  int32_t SW_TNR_RD_UV_VARIANCE2;
+  int32_t SW_TNR_MS_ROLL_THRESHOLD0;
+  int32_t SW_TNR_MS_ROLL_THRESHOLD1;
+  int32_t SW_TNR_RSV_A;
+  int32_t SW_TNR_RSV_B;
+  int32_t SW_TNR_RSV_C;
+  int32_t SW_TNR_RSV_D;
+  int32_t SW_TNR_RSV_E;
+  int32_t SW_TNR_RSV_F;
+  int32_t SW_TNR_RSV_G;
+  int32_t SW_TNR_RSV_H;
+};
+
+class isp_tnrfw {
+ public:
+  isp_tnrfw() : TNR_gfExpMax{0}, curve255{0}, first_in(1),
+    pre_GF_EXP_MAX(0), pre_TNR_LE_GAMMA0(0),
+    pre_TNR_LE_GAMMA1(0), pre_TNR_LE_GAMMA2(0), pre_TNR_LE_GAMMA3(0),
+    pre_TNR_LE_GAMMA4(0), pre_TNR_LE_GAMMA5(0) {}
+
+  ~isp_tnrfw() {}
+
+  void TNR_SW2HW(isp_swtnr_Param& rTNR_SW,
+                 mtk_img_uapi_regmap_raw_tnr& rTNR_HW,
+                 int scale_total,
+                 int scale_index,
+                 int frame_index,
+                 int fall_back_rate,
+                 int* curveTCY,
+                 TNR_SW_EXIF* rExif_info,
+                 int DS_MODE);
+
+  void TNR_SW2HW_batch(isp_swtnr_Param& rTNR_SW,
+                 std::vector<mtk_img_uapi_regmap_raw_tnr*>& rTNR_HW,
+                 const std::vector<int>& scaleindex,
+                 int scale_total,
+                 int frame_index,
+                 int fall_back_rate,  // From ME FW
+                 int* curveTCY,
+                 TNR_SW_EXIF* rExif_info);
+
+ private:
+  int TNR_gfExpMax[256];
+  int curve255[1792];
+  int first_in;
+  int pre_GF_EXP_MAX;
+  int pre_TNR_LE_GAMMA0, pre_TNR_LE_GAMMA1, pre_TNR_LE_GAMMA2,
+      pre_TNR_LE_GAMMA3, pre_TNR_LE_GAMMA4, pre_TNR_LE_GAMMA5;
+};
+
+namespace NSIspTuning {
+void TNR_SW2HW_MFNR(isp_swtnr_Param& rTNR_SW,  // SW reg settings
+               mtk_img_uapi_regmap_raw_tnr& rTNR_HW,  // HW reg settings
+               mtk_img_uapi_tnr_param_prot& rTNR_PARAM,  // tnr param
+               int scale_total,
+               int scale_index,
+               int frame_total,
+               int frame_index,
+               int fall_back_rate);
+}  // namespace NSIspTuning
+
+#endif  // AAA_ISPHAL_SRC_V2_0_ISP_INTERPOLATION_FW_TNR_ISP_TNRFW_H_

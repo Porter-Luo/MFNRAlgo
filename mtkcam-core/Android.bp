@@ -1,0 +1,24 @@
+bootstrap_go_package {
+    name: "soong-mtkcam-core_mediatek",
+    pkgPath: "android/soong/mtkcam/mediatek",
+    deps: [
+        "soong-android",
+        "soong-cc",
+    ],
+    srcs: [
+        "mtkcam.go"
+    ],
+    pluginFor: ["soong_build"],
+}
+
+optional_subdirs = [
+    "utils/*",
+]
+
+cc_library_headers {
+    name: "libmtkcam_imgsys_common_header",
+    vendor: true,
+    proprietary: true,
+    owner: "mtk",
+    export_include_dirs: ["include/"],
+}

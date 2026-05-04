@@ -1,0 +1,10 @@
+Action,SensorMode,YUVSize,Feature,CustomFeature,CustomFeature2,FPS,Action_ID,SensorMode_ID,YUVSize_ID,Feature_ID,CustomFeature_ID,CustomFeature2_ID,FPS_ID,DataID
+,,,,,,,-1,-1,-1,-1,-1,-1,-1,0
+Capture,,,,,,,2,-1,-1,-1,-1,-1,-1,1
+Capture,,,Capture_cshot,,,,2,-1,-1,24,-1,-1,-1,0
+Capture,,,Capture_cshot_lpnr,,,,2,-1,-1,25,-1,-1,-1,0
+Capture,,,Capture_remosaic,,,,2,-1,-1,27,-1,-1,-1,0
+Capture,,,Capture_remosaic_mfnr,,,,2,-1,-1,30,-1,-1,-1,0
+Capture,,,Capture_remosaic_single_nr,,,,2,-1,-1,39,-1,-1,-1,0
+Capture,,,Capture_remosaic_mfnr_single_nr,,,,2,-1,-1,41,-1,-1,-1,0
+Capture,,,Preview,,,,2,-1,-1,0,-1,-1,-1,0

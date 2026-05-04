@@ -1,0 +1,5 @@
+/*db_CameraModuleID,db_CameraModuleOrder,db_CameraModuleName,db_CameraModuleIDAF,db_CameraModuleIDFlash,db_CameraModuleIDTone,db_CameraModuleIDPD,db_CameraModuleIDAE,db_CameraModuleIDAWB,db_CameraModuleIDFeature,db_CameraModuleIDAWBSync,db_CameraModuleIDFlashCali,db_CameraModuleIDPipeline,*/
+{0,0,"""CameraModule_00""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""CameraModule_01""",0,0,0,0,0,0,0,0,0,0},/**/
+{2,2,"""CameraModule_02""",0,0,0,0,0,0,0,0,0,0},/**/
+{3,3,"""CameraModule_03""",0,0,0,0,0,0,0,0,0,0},/**/

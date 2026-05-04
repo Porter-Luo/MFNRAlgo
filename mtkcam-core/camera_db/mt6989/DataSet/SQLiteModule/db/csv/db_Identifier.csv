@@ -1,0 +1,6 @@
+/*db_IdentifierID,db_IdentifierOrder,db_IdentifierName,db_IdentifierIDAF,db_IdentifierIDFlash,db_IdentifierIDTone,db_IdentifierIDPD,db_IdentifierIDAE,db_IdentifierIDAWB,db_IdentifierIDFeature,db_IdentifierIDAWBSync,db_IdentifierIDFlashCali,db_IdentifierIDPipeline,*/
+{0,0,"""NOT_USE""",0,0,0,0,0,0,0,0,0,0},/**/
+{1,1,"""MCNR""",0,0,0,0,0,0,0,0,0,1},/**/
+{2,2,"""AITracking""",0,0,0,0,0,0,0,0,0,2},/**/
+{3,3,"""EIS""",0,0,0,0,0,0,0,0,0,3},/**/
+{4,4,"""SAT""",0,0,0,0,0,0,0,0,0,4},/**/
